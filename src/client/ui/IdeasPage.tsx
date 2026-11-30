@@ -3,6 +3,8 @@ import { IDEA_KINDS, type FolderValues, type Idea, type IdeaFolder, type IdeasCo
 import type { BoardControllerFace } from '../../shared/model.ts'
 import { writeSessionClipboard } from '../session-copy.tsx'
 import { Dialog } from './Dialog.tsx'
+import { IdeaConversationDialog } from './IdeaConversationDialog.tsx'
+import type { IdeaConversation } from '../idea-conversation.ts'
 import { FolderEditor, IdeaEditor, kindName } from './IdeaEditors.tsx'
 import { formatUpdatedAt } from './board-helpers.ts'
 
@@ -11,6 +13,7 @@ type Modal =
   | { type: 'createIdea'; id: string; initial: IdeaValues }
   | { type: 'editIdea'; idea: Idea }
   | { type: 'detail'; id: string }
+  | { type: 'submit'; id: string; catalog: ReturnType<IdeaConversation['workspaces']> }
   | { type: 'createFolder'; id: string }
   | { type: 'editFolder'; folder: IdeaFolder }
   | { type: 'deleteFolder'; folder: IdeaFolder }
@@ -21,7 +24,12 @@ export function discussionText(idea: Idea): string {
   return [`# 点子：${idea.title}`, `类型：${kindName(idea.kind)}`, `标签：${idea.tags.length ? idea.tags.join('、') : '无'}`, '', idea.content || '（暂无正文）'].join('\n')
 }
 
-export function IdeasPage({ controller, board, openRequest }: { controller: IdeasControllerFace; board: BoardControllerFace; openRequest?: { id: string } }) {
+export function ideaConversationText(idea: Idea): string {
+  const text = discussionText(idea)
+  return idea.sessionIds.length ? `${text}\n\n## 来源会话\n${idea.sessionIds.map(id => `- 会话 ID ${id}`).join('\n')}` : text
+}
+
+export function IdeasPage({ controller, board, openRequest, conversation }: { controller: IdeasControllerFace; board: BoardControllerFace; openRequest?: { id: string }; conversation?: IdeaConversation }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const runtime = useSyncExternalStore(board.subscribe, board.getSnapshot, board.getSnapshot)
   const [view, setView] = useState<View>({ kind: 'all' })
@@ -55,7 +63,7 @@ export function IdeasPage({ controller, board, openRequest }: { controller: Idea
     }).sort((a, b) => (view.kind === 'trash' ? (b.trashedAt ?? 0) - (a.trashedAt ?? 0) : b.updatedAt - a.updatedAt) || a.id.localeCompare(b.id))
   }, [state.data.ideas, view, query, kind])
   const selectedFolder = view.kind === 'folder' ? folders.find(folder => folder.id === view.id) : undefined
-  const activeIdea = modal?.type === 'detail' ? state.data.ideas.find(idea => idea.id === modal.id) : undefined
+  const activeIdea = modal?.type === 'detail' || modal?.type === 'submit' ? state.data.ideas.find(idea => idea.id === modal.id) : undefined
   const latestEditedIdea = modal?.type === 'editIdea' ? state.data.ideas.find(idea => idea.id === modal.idea.id && idea.version !== modal.idea.version && idea.trashedAt === null) : undefined
   const latestEditedFolder = modal?.type === 'editFolder' ? folders.find(folder => folder.id === modal.folder.id && folder.version !== modal.folder.version) : undefined
   const setNewView = (next: View) => { setView(next); setLimit(PAGE_SIZE) }
@@ -87,6 +95,12 @@ export function IdeasPage({ controller, board, openRequest }: { controller: Idea
       if (!await board.openSession(id)) setLocalError(board.getSnapshot().error || '暂时无法打开关联会话，请刷新后重试。')
     } catch { setLocalError('打开关联会话失败，请稍后重试。') }
     finally { setOpeningId('') }
+  }
+  const previewSubmission = (idea: Idea) => {
+    if (!conversation) return
+    clear()
+    try { setModal({ type: 'submit', id: idea.id, catalog: conversation.workspaces() }) }
+    catch (error) { setLocalError(error instanceof Error ? error.message : '工作区目录暂不可用。') }
   }
   const copy = async (idea: Idea) => {
     try {
@@ -162,8 +176,13 @@ export function IdeasPage({ controller, board, openRequest }: { controller: Idea
         }) : <p>尚未关联会话，可通过编辑添加。</p>}</section>
         {error && <p role="alert" className="dtw-idea-error">{error}</p>}{notice && <p role="status">{notice}</p>}
       </div><footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={state.saving || !!openingId} onClick={close}>关闭</button>
-        {activeIdea.trashedAt === null ? <><button type="button" className="dtw-button" onClick={() => { void copy(activeIdea) }}>复制讨论材料</button><button type="button" className="dtw-button" disabled={disabled} onClick={() => { clear(); setModal({ type: 'editIdea', idea: structuredClone(activeIdea) }) }}>编辑</button><button type="button" className="dtw-button dtw-button-danger" disabled={disabled} onClick={() => { void moveTrash(activeIdea, false) }}>移入回收站</button></> : <button type="button" className="dtw-button dtw-button-primary" disabled={disabled} onClick={() => { void moveTrash(activeIdea, true) }}>恢复点子</button>}
+        {activeIdea.trashedAt === null ? <>{conversation && <button type="button" className="dtw-button dtw-button-primary" disabled={disabled} onClick={() => previewSubmission(activeIdea)}>{conversation.get(activeIdea.id) ? '继续提交到新对话' : '提交到新对话'}</button>}<button type="button" className="dtw-button" onClick={() => { void copy(activeIdea) }}>复制讨论材料</button><button type="button" className="dtw-button" disabled={disabled} onClick={() => { clear(); setModal({ type: 'editIdea', idea: structuredClone(activeIdea) }) }}>编辑</button><button type="button" className="dtw-button dtw-button-danger" disabled={disabled} onClick={() => { void moveTrash(activeIdea, false) }}>移入回收站</button></> : <button type="button" className="dtw-button dtw-button-primary" disabled={disabled} onClick={() => { void moveTrash(activeIdea, true) }}>恢复点子</button>}
       </footer></> : <div className="dtw-idea-fields"><p>点子已不可用，请关闭并刷新。</p></div>}
     </Dialog>}
+    {modal?.type === 'submit' && conversation && <>{activeIdea?.trashedAt === null || (activeIdea && conversation.get(activeIdea.id))
+      ? <IdeaConversationDialog key={activeIdea.id} idea={activeIdea} initialText={ideaConversationText(activeIdea)} catalog={modal.catalog} conversation={conversation}
+        connected={runtime.connected} onBack={() => setModal({ type: 'detail', id: activeIdea.id })} />
+      : <Dialog title="提交到新对话" description="这个点子当前不可用。" busy={false} onClose={close}><footer className="dtw-dialog-footer"><button type="button" className="dtw-button" onClick={close}>关闭</button></footer></Dialog>}
+    </>}
   </div>
 }

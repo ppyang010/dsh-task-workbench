@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { WorkbenchPage } from '../src/client/ui/WorkbenchPage.tsx'
+import { IdeaConversation } from '../src/client/idea-conversation.ts'
 import { IdeasController } from '../src/client/ideas-controller.ts'
 import { GroupOrderController } from '../src/client/group-order-controller.ts'
 import { GroupOrderStore } from '../src/host/group-order-store.ts'
@@ -149,7 +150,26 @@ document.querySelector('#demo-resolve')!.addEventListener('click', () => { for (
 document.querySelector('#demo-failure')!.addEventListener('click', () => { failNext = true; document.querySelector('#demo-result')!.textContent = '下一次修改将模拟保存失败' })
 document.querySelector('#demo-dark')!.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; document.documentElement.style.setProperty('--dsw-bg', dark ? '#171c19' : '#f6f7f3'); document.documentElement.style.setProperty('--dsw-text-primary', dark ? '#e2e8de' : '#283226') })
 document.querySelector('#demo-turn')!.addEventListener('click', async () => { const id = 'demo-7'; runtime.sessions.find(s => s.id === id)!.status = 'running'; publish(); await service.onSessionEvent({ id, header: { id } }, { type: 'turn/start' }); await controller.refresh(); document.querySelector('#demo-result')!.textContent = '已模拟 demo-7 开始新一轮' })
-createRoot(document.querySelector('#app')!).render(<WorkbenchPage board={controller} ideas={ideasController} groupOrder={groupOrderController} loadSentinels={async () => ({
+const discussionWorkspaces = [...new Set(seed.map(item => item[2]))].map(id => ({ id, title: id }))
+let discussionCount = 0
+const ideaConversation = new IdeaConversation({
+  workspaces: () => ({ current: discussionWorkspaces[0].id, items: discussionWorkspaces }),
+  create: async workspaceId => {
+    const id = `demo-discussion-${++discussionCount}`
+    runtime.sessions.push({ id, title: '点子讨论', workspaceId, workspaceTitle: workspaceId, updatedAt: Date.now(), status: 'idle', archived: false, missing: false, subagent: false, openable: true })
+    publish()
+    return { sessionId: id }
+  },
+  send: async (id, text, requestId) => {
+    if (failNext) { failNext = false; throw new Error('模拟首条消息发送失败') }
+    const result = document.querySelector<HTMLElement>('#demo-result')!
+    result.dataset.discussionMessage = text
+    result.dataset.discussionRequest = requestId
+    result.dataset.discussionSession = id
+  },
+  open: async id => { document.querySelector<HTMLElement>('#demo-result')!.dataset.openedDiscussion = id },
+}, ideasController)
+createRoot(document.querySelector('#app')!).render(<WorkbenchPage board={controller} ideas={ideasController} groupOrder={groupOrderController} ideaConversation={ideaConversation} loadSentinels={async () => ({
   watches: [
     { sessionId: 'demo-1', id: 'watch-1', kind: 'file', target: 'report.md', pattern: '已完成', note: '报告生成提醒', live: true, lastState: '文件已更新', fireCount: 1 },
     { sessionId: 'demo-2', id: 'watch-1', kind: 'session', target: 'demo-3', note: '等待会话结束', live: false, fireCount: 0 },

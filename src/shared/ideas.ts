@@ -63,6 +63,7 @@ export const initialIdeasState = (): IdeasState => ({ schemaVersion: 1, revision
 export const ideaCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('createIdea'), id: idSchema, value: ideaValuesSchema }).strict(),
   z.object({ type: z.literal('updateIdea'), id: idSchema, expectedVersion: z.number().int().positive(), value: ideaValuesSchema }).strict(),
+  z.object({ type: z.literal('linkSession'), id: idSchema, sessionId: sessionIdSchema }).strict(),
   z.object({ type: z.literal('trashIdea'), id: idSchema, expectedVersion: z.number().int().positive() }).strict(),
   z.object({ type: z.literal('restoreIdea'), id: idSchema, expectedVersion: z.number().int().positive() }).strict(),
   z.object({ type: z.literal('createFolder'), id: idSchema, value: folderValuesSchema }).strict(),

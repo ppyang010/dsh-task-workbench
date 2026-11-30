@@ -96,6 +96,14 @@ export class IdeasStore {
     }
     const idea = state.ideas.find(item => item.id === request.id)
     if (!idea) throw new WorkbenchError('idea_missing', '点子已不存在，请刷新后重试')
+    if (request.type === 'linkSession') {
+      if (idea.sessionIds.includes(request.sessionId)) return
+      if (idea.sessionIds.length >= 20) throw new WorkbenchError('limit', '点子已关联 20 条会话，请先移除一条关联')
+      idea.sessionIds.push(request.sessionId)
+      idea.version += 1
+      idea.updatedAt = now
+      return
+    }
     if (idea.version !== request.expectedVersion) throw new WorkbenchError('version_conflict', '点子已在其他窗口更新，已保留当前输入，请刷新核对后重试')
     if (request.type === 'trashIdea' || request.type === 'restoreIdea') {
       if ((request.type === 'trashIdea') === (idea.trashedAt !== null)) return

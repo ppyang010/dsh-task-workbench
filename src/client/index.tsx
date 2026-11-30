@@ -2,6 +2,7 @@ import * as React from 'react'
 import { PANEL_ID } from '../shared/model.ts'
 import { BoardController } from './controller.ts'
 import { createRuntime, openNewSessionPage } from './runtime.ts'
+import { createIdeaConversation } from './idea-conversation.ts'
 import { IdeasController } from './ideas-controller.ts'
 import { GroupOrderController } from './group-order-controller.ts'
 import { WorkbenchPage } from './ui/WorkbenchPage.tsx'
@@ -16,6 +17,7 @@ export function apply(ctx: any): void {
   try {
     const controller = new BoardController(ctx.get('connection').rpc, createRuntime(ctx))
     const ideas = new IdeasController(ctx.get('connection').rpc)
+    const ideaConversation = createIdeaConversation(ctx, ideas)
     const groupOrder = new GroupOrderController(ctx.get('connection').rpc)
     const sheet = document.createElement('style')
     sheet.dataset.dshTaskWorkbench = ''
@@ -39,7 +41,7 @@ export function apply(ctx: any): void {
     const Page = () => {
       const request = React.useSyncExternalStore(subscribeLocate, getLocateRequest)
       React.useEffect(() => controller.activate(), [])
-      return <WorkbenchPage board={controller} ideas={ideas} groupOrder={groupOrder} locateRequest={request} onLocated={finishLocate}
+      return <WorkbenchPage board={controller} ideas={ideas} groupOrder={groupOrder} ideaConversation={ideaConversation} locateRequest={request} onLocated={finishLocate}
         onNewSession={workspaceId => openNewSessionPage(ctx, workspaceId)} onOpenMonitor={() => ctx.get('layout').selectPanel('sentinel')} />
     }
     const Icon = ({ size = 17 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m6-16v16"/></svg>
