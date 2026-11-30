@@ -199,6 +199,7 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-column-collapsed .dtw-column-toggle { order: -1; margin-left: 0; }
 .dtw-root .dtw-column-collapsed .dtw-column-count { min-width: 22px; max-width: 100%; overflow-wrap: anywhere; }
 .dtw-root .dtw-cards { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; align-items: start; align-content: start; gap: 8px; min-width: 0; position: relative; }
+.dtw-root .dtw-card:focus { outline: 2px solid var(--dtw-accent); outline-offset: -2px; }
 .dtw-root .dtw-card { position: relative; min-width: 0; min-height: 0; padding: 7px 9px 6px; border: 1px solid var(--dtw-line); border-radius: 7px; background: var(--dtw-surface); box-shadow: var(--dtw-shadow); }
 .dtw-root .dtw-card[draggable="true"] { cursor: grab; }
 .dtw-root .dtw-card-dragging { opacity: .42; }

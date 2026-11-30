@@ -4,9 +4,10 @@ import { Icon } from './Icons.js'
 import { workspaceOptions } from './board-helpers.js'
 import { getRemovedRows, matchesRemovedRow } from './removed-helpers.js'
 
-export function RemovedList({ state, busy, error, openingId, onRestore, onOpen, onRefresh }: {
+export function RemovedList({ state, busy, error, openingId, onRestore, onOpen, onRefresh, onArchive }: {
   state: ClientState; busy: boolean; error?: string; openingId: string | null
   onRestore: (id: string) => Promise<boolean>; onOpen: (id: string) => Promise<void>; onRefresh: () => Promise<void>
+  onArchive?: (id: string, title: string) => void
 }) {
   const [query, setQuery] = useState('')
   const [workspace, setWorkspace] = useState('')
@@ -36,6 +37,7 @@ export function RemovedList({ state, busy, error, openingId, onRestore, onOpen, 
           {row.reason && <p className="dtw-option-reason">{row.reason}</p>}
         </div>
         <div className="dtw-removed-actions">
+          {onArchive && <button type="button" className="dtw-button dtw-button-small" disabled={busy || !!row.reason || !!openingId} title={row.reason || '归档原生会话'} onClick={() => onArchive(row.sessionId, row.title)}>归档会话</button>}
           <button type="button" className="dtw-button dtw-button-small" disabled={busy || !!row.reason || !!openingId} title={row.reason || '打开原生会话，不恢复关注'} onClick={() => { void onOpen(row.sessionId) }}>打开对话</button>
           <button type="button" className="dtw-button dtw-button-primary dtw-button-small" disabled={busy || !!row.reason} title={row.reason || '恢复原分类、备注与可恢复的排序位置'} onClick={() => { void (async () => { setNotice(''); if (await onRestore(row.sessionId)) setNotice(`已恢复「${row.title}」的关注`) })() }}>恢复关注</button>
         </div>

@@ -25,6 +25,7 @@ export interface SessionCardProps {
   onOpen: () => void
   onRename: () => void
   onArchive?: () => void
+  onIdeaArchive?: () => void
   onUnfollow: () => void
   onMove: (columnId: ColumnId, beforeSessionId?: string) => void
   onNote: (note: string, version: number) => Promise<boolean>
@@ -33,7 +34,7 @@ export interface SessionCardProps {
   onNotice: (message: string) => void
 }
 
-export function SessionCard({ selecting = false, selected = false, onSelect, draft, setDraft, row, columnRows, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
+export function SessionCard({ selecting = false, selected = false, onSelect, draft, setDraft, row, columnRows, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
   const sortableRows = columnRows.filter(item => !item.mirrored && item.entry.columnId === row.displayColumnId)
   const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
@@ -109,6 +110,7 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
     onDragStart={onDragStart}
     onDragEnd={onDragEnd}
     aria-label={row.title}
+    tabIndex={-1}
   >
     <div className="dtw-card-head">
       {selecting && <input type="checkbox" className="dtw-card-checkbox" checked={selected} disabled={busy} onChange={onSelect} aria-label={`选择会话：${row.title}`} />}
@@ -165,6 +167,7 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
           {!row.mirrored && <button type="button" disabled={disabled} onClick={editNote} aria-label={`${row.entry.note ? '编辑' : '添加'}备注：${row.title}`}><Icon name="edit" />{row.entry.note ? '编辑备注' : '添加备注'}</button>}
           <button type="button" disabled={disabled || index <= 0} onClick={() => menuAction(() => onMove(row.entry.columnId, sortableRows[index - 1]?.entry.sessionId))} aria-label={`上移：${row.title}`}><Icon name="up" />上移</button>
           <button type="button" disabled={disabled || index < 0 || index >= sortableRows.length - 1} onClick={() => menuAction(() => onMove(row.entry.columnId, sortableRows[index + 2]?.entry.sessionId))} aria-label={`下移：${row.title}`}><Icon name="down" />下移</button>
+          {onIdeaArchive && !row.mirrored && <button type="button" disabled={disabled || opening || !!row.unavailableReason} onClick={() => menuAction(onIdeaArchive)} title="将当前对话文字交给 AI 生成摘要，确认后保存并归档"><Icon name="folder" />记到点子并归档</button>}
           <button type="button" disabled={disabled || opening || !!row.unavailableReason || !onArchive} onClick={() => menuAction(() => onArchive?.())} aria-label={`归档会话：${row.title}`} title="调用 DSH 原生归档；运行中的活动不会被强制停止"><Icon name="folder" />归档会话</button>
           <button type="button" className="dtw-menu-danger" disabled={disabled} onClick={() => menuAction(onUnfollow)} aria-label={`取消关注：${row.title}`}><Icon name="close" />取消关注</button>
         </div>

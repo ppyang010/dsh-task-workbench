@@ -6,6 +6,9 @@ import { GroupOrderController } from '../src/client/group-order-controller.ts'
 import { GroupOrderStore } from '../src/host/group-order-store.ts'
 import { GROUP_ORDER_RPC, groupOrderStateSchema, initialGroupOrder, type GroupOrderState } from '../src/shared/group-order.ts'
 import { IdeasStore } from '../src/host/ideas-store.ts'
+import { completeSummary } from '../src/host/complete-summary.ts'
+import { SummaryTasks } from '../src/host/summary-tasks.ts'
+import { initialSummaryState, summaryStateSchema } from '../src/shared/summary-tasks.ts'
 import { IDEAS_RPC, initialIdeasState, type IdeasState } from '../src/shared/ideas.ts'
 import styles from '../src/client/ui/styles.css'
 import { BoardController } from '../src/client/controller.ts'
@@ -81,9 +84,44 @@ const controller = new BoardController({ call: async (_channel, method, payload:
   },
   open: async id => { const result = document.querySelector('#demo-result')!; result.textContent = `已验证导航目标：${id}（仅合成会话，实际插件打开原会话页）`; result.setAttribute('data-opened', id) },
 })
+const summaryPreviewKey = 'dtw-preview-summary-tasks'
+let summaries = initialSummaryState()
+if (scenario === 'summary') {
+  try {
+    const parsed = summaryStateSchema.safeParse(JSON.parse(sessionStorage.getItem(summaryPreviewKey) ?? 'null'))
+    if (parsed.success) summaries = parsed.data
+  } catch { /* 忽略旧的合成数据。 */ }
+}
+const previewSummaries = new SummaryTasks({ get: () => summaries, set: async value => {
+  if (scenario === 'summary') sessionStorage.setItem(summaryPreviewKey, JSON.stringify(value))
+  summaries = value
+} })
+void previewSummaries.recover()
 const ideasController = new IdeasController({ call: async (_channel, method, payload: any) => {
   await new Promise(resolve => setTimeout(resolve, 80))
   if (!method.startsWith(`${IDEAS_RPC}/`)) throw new Error('错误的点子服务')
+  if (method.endsWith('/summaryTasks')) return { ok: true, value: { ok: true, value: previewSummaries.snapshot() } }
+  if (method.endsWith('/startSummary') || method.endsWith('/startAutomaticSummary')) {
+    const target = payload.args.target
+    const automatic = method.endsWith('/startAutomaticSummary') && store.autoCompleteSummary
+    const value = await previewSummaries.start(target, async () => {
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      return { title: target.title, content: '## 讨论结论\n- 保存摘要后再归档原会话。', partial: false }
+    }, () => {}, {
+      enabled: () => automatic && store.autoCompleteSummary,
+      run: async (task, signal) => completeSummary(task, ideaStore, {
+        archivedSessionIds: services.workspaceRegistry.archivedSessionIds,
+        archiveSession: async id => {
+          const session = runtime.sessions.find(item => item.id === id)!
+          if (session.status === 'running' || session.status === 'waiting') throw new Error('会话仍有活动')
+          services.workspaceRegistry.archivedSessionIds.push(id)
+          session.archived = true; session.openable = false; publish()
+        },
+      }, signal),
+    })
+    return { ok: true, value: { ok: true, value } }
+  }
+  if (method.endsWith('/finishSummary') || method.endsWith('/discardSummary')) return { ok: true, value: { ok: true, value: await previewSummaries.remove(payload.args.ideaId) } }
   if (method.endsWith('/mutate') && failNext) { failNext = false; return { ok: true, value: { ok: false, error: { message: '模拟保存失败：输入已保留，请重试' } } } }
   try {
     const value = method.endsWith('/mutate') ? await ideaStore.command(payload.args.request) : ideaStore.snapshot()

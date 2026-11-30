@@ -1,8 +1,8 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { IDEA_KINDS, type FolderValues, type Idea, type IdeaFolder, type IdeasControllerFace, type IdeaValues } from '../../shared/ideas.ts'
 import type { BoardControllerFace } from '../../shared/model.ts'
 import { writeSessionClipboard } from '../session-copy.tsx'
-import { Dialog } from './Board.tsx'
+import { Dialog } from './Dialog.tsx'
 import { FolderEditor, IdeaEditor, kindName } from './IdeaEditors.tsx'
 import { formatUpdatedAt } from './board-helpers.ts'
 
@@ -21,7 +21,7 @@ export function discussionText(idea: Idea): string {
   return [`# 点子：${idea.title}`, `类型：${kindName(idea.kind)}`, `标签：${idea.tags.length ? idea.tags.join('、') : '无'}`, '', idea.content || '（暂无正文）'].join('\n')
 }
 
-export function IdeasPage({ controller, board }: { controller: IdeasControllerFace; board: BoardControllerFace }) {
+export function IdeasPage({ controller, board, openRequest }: { controller: IdeasControllerFace; board: BoardControllerFace; openRequest?: { id: string } }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const runtime = useSyncExternalStore(board.subscribe, board.getSnapshot, board.getSnapshot)
   const [view, setView] = useState<View>({ kind: 'all' })
@@ -29,6 +29,7 @@ export function IdeasPage({ controller, board }: { controller: IdeasControllerFa
   const [kind, setKind] = useState('')
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [modal, setModal] = useState<Modal | null>(null)
+  useEffect(() => { if (openRequest) setModal({ type: 'detail', id: openRequest.id }) }, [openRequest])
   const [notice, setNotice] = useState('')
   const [localError, setLocalError] = useState('')
   const [openingId, setOpeningId] = useState('')

@@ -1,5 +1,6 @@
 import { IDEAS_RPC, ideasStateSchema, initialIdeasState, type IdeaCommand, type IdeasClientState, type IdeasControllerFace, type IdeasState } from '../shared/ideas.ts'
 import type { RemoteFace } from './controller.ts'
+import { summaryStateSchema, type SummaryState, type SummaryTarget } from '../shared/summary-tasks.ts'
 
 /** 和关注控制器独立：点子读取失败不影响原看板。 */
 export class IdeasController implements IdeasControllerFace {
@@ -49,6 +50,20 @@ export class IdeasController implements IdeasControllerFace {
       catch (error) { this.patch({ loading: false, error: error instanceof Error ? error.message : '点子数据同步失败' }) }
     })().finally(() => { this.inflight = undefined })
     return this.inflight
+  }
+  readSummaries = () => this.summaryRequest('summaryTasks', {})
+  startSummary = (target: SummaryTarget, automatic: boolean) => this.summaryRequest(automatic ? 'startAutomaticSummary' : 'startSummary', { target })
+  discardSummary = (ideaId: string) => this.summaryRequest('discardSummary', { ideaId })
+  finishSummary = (ideaId: string) => this.summaryRequest('finishSummary', { ideaId })
+  private async summaryRequest(method: string, args: unknown): Promise<SummaryState> {
+    const abort = new AbortController()
+    this.pending.add(abort)
+    try {
+      const transport = await this.rpc.call('/api', `${IDEAS_RPC}/${method}`, { args }, AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]))
+      if (!transport?.ok) throw new Error('暂时无法连接摘要服务，请重试')
+      if (!transport.value?.ok) throw new Error(transport.value?.error?.message || '摘要任务暂不可用，请重试')
+      return summaryStateSchema.parse(transport.value.value)
+    } finally { this.pending.delete(abort) }
   }
   async command(command: IdeaCommand): Promise<boolean> {
     if (this.stopped || !this.state.loaded || this.state.loading || this.state.saving) return false

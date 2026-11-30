@@ -6,6 +6,7 @@ import { openWatchStore, WorkbenchError } from './store.ts'
 import { WorkbenchService, type HostServices } from './service.ts'
 import { openIdeasStore } from './ideas-store.ts'
 import { IdeasRemote } from './ideas-remote.ts'
+import { openSummaryTasks } from './summary-tasks.ts'
 import { createIdeaCaptureTool, IDEA_CAPTURE_GUIDANCE } from './idea-capture-tool.ts'
 import { openGroupOrderStore } from './group-order-store.ts'
 import { GroupOrderRemote } from './group-order-remote.ts'
@@ -65,7 +66,10 @@ export function apply(ctx: any): void {
   const openedIdeas = openIdeasStore(ctx.get('storageDomain'))
   const ideasReady = openedIdeas.then(({ store }) => store)
   void ideasReady.catch(() => { ctx.logger?.warn('独立点子库初始化失败，未重置已有数据') })
-  ctx.plugin(IdeasRemote, ideasReady)
+  const openedSummaries = openSummaryTasks(ctx.get('storageDomain'))
+  const summariesReady = openedSummaries.then(({ store }) => store)
+  void summariesReady.catch(() => { ctx.logger?.warn('摘要任务初始化失败') })
+  ctx.plugin(IdeasRemote, { ideas: ideasReady, summaries: summariesReady, watch: opened.then(({ store }) => store, () => undefined) })
   const openedGroupOrder = openGroupOrderStore(ctx.get('storageDomain'))
   const groupOrderReady = Promise.all([openedGroupOrder, opened]).then(([order, watch]) => ({ order: order.store, watch: watch.store, registry: ctx.get('workspaceRegistry') }))
   void groupOrderReady.catch(() => { ctx.logger?.warn('分组顺序存储初始化失败，原有关注数据未改变') })
@@ -84,6 +88,7 @@ export function apply(ctx: any): void {
     stopped = true
     await stopWatching?.()
     try { await (await openedGroupOrder).close() } catch { /* 分组顺序初始化失败，不覆盖其他数据。 */ }
+    try { await (await openedSummaries).close() } catch { /* 初始化失败已记录。 */ }
     try { await (await openedIdeas).close() } catch { /* 独立点子库初始化失败，不覆盖原数据。 */ }
     try { await (await opened).close() } catch { /* 已记录初始化失败，不覆盖原有数据。 */ }
   })

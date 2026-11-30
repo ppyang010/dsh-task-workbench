@@ -20,6 +20,7 @@ export class WatchStore {
     this.state = stateSchema.parse(medium.get())
   }
   snapshot(): BoardState { return structuredClone(this.state) }
+  get autoCompleteSummary(): boolean { return this.state.settings.autoCompleteSummary }
   get lockedModelSelection(): ModelSelection | undefined {
     const settings = this.state.settings
     return settings.lockDefaultModel ? { ...settings.defaultModelSelection } : undefined
@@ -68,6 +69,7 @@ export class WatchStore {
     if (request.type === 'sidechatSettings') { draft.settings.autoCollectSidechat = request.enabled; return }
     if (request.type === 'chatBackground') { draft.settings.chatBackground = { ...request.value, color: request.value.color.toLowerCase() }; return }
     if (request.type === 'copySettings') { draft.settings.copySessionName = request.includeName; return }
+    if (request.type === 'autoCompleteSummary') { draft.settings.autoCompleteSummary = request.enabled; return }
     if (request.type === 'mirrorActivity') { draft.settings.mirrorActivity = request.enabled; return }
     if (request.type === 'add') {
       const ids = [...new Set(request.sessionIds)]

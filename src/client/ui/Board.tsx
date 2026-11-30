@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { Dialog } from './Dialog.tsx'
+import { IdeaArchiveDialog } from './IdeaArchiveDialog.tsx'
+import type { IdeasController } from '../ideas-controller.ts'
+import { initialSummaryState, summaryIsActive, summaryTaskLabel, type SummaryState, type SummaryTarget } from '../../shared/summary-tasks.ts'
 import { DefaultModelSettings } from './DefaultModelSettings.tsx'
 import { COLUMNS, STATUS_LABELS, type ArchiveBatchResult, type BoardControllerFace, type ColumnId, type Command, type SessionView, type WatchEntry } from '../../shared/model.js'
 import { Icon } from './Icons.js'
@@ -10,66 +14,10 @@ import { initialGroupOrder, type GroupDragSnapshot, type GroupOrderClientState, 
 
 interface UndoEntry { entry: WatchEntry }
 interface DropPosition { columnId: ColumnId; beforeSessionId?: string; targetSessionId?: string; edge?: 'before' | 'after' }
-type Modal = { type: 'settings' } | { type: 'archive'; targets: Array<{ id: string; title: string }>; result?: ArchiveBatchResult } | { type: 'bulk-unfollow'; ids: string[] } | { type: 'add'; columnId: ColumnId } | { type: 'removed' } | { type: 'rename'; sessionId: string; title: string }
+type Modal = { type: 'idea-archive'; target: SummaryTarget } | { type: 'summaries' } | { type: 'settings' } | { type: 'archive'; targets: Array<{ id: string; title: string }>; result?: ArchiveBatchResult; fromRemoved?: boolean } | { type: 'bulk-unfollow'; ids: string[] } | { type: 'add'; columnId: ColumnId } | { type: 'removed' } | { type: 'rename'; sessionId: string; title: string }
 const MAX_SELECTION = 500
 const PAGE_SIZE = 80
 const EMPTY_GROUP_ORDER: GroupOrderClientState = { data: initialGroupOrder(), loaded: false, loading: false, saving: false }
-
-export function Dialog({ title, description, children, onClose, busy, className = '' }: { title: string; description: string; children: ReactNode; onClose: () => void; busy: boolean; className?: string }) {
-  const id = useId()
-  const dialog = useRef<HTMLElement>(null)
-  const close = useRef(onClose)
-  close.current = onClose
-
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    const document = element.ownerDocument
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const scope = element.closest<HTMLElement>('.dtw-root')
-    const background = scope?.querySelector<HTMLElement>('.dtw-main')
-    const wasInert = background?.inert ?? false
-    if (background) background.inert = true
-    const focusable = () => [...element.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')].filter(item => item.getClientRects().length > 0)
-    const focusFirst = () => (focusable()[0] ?? element).focus()
-    const initial = element.querySelector<HTMLElement>('[data-dtw-initial-focus]:not(:disabled)')
-    if (initial) initial.focus(); else focusFirst()
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        close.current()
-      }
-      if (event.key !== 'Tab') return
-      const items = focusable()
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (!first || !last) { event.preventDefault(); element.focus(); return }
-      if (!element.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus() }
-      else if (event.shiftKey && (document.activeElement === first || document.activeElement === element)) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-    }
-    const focusin = (event: FocusEvent) => { if (event.target instanceof Node && !element.contains(event.target)) focusFirst() }
-    document.addEventListener('keydown', keydown, true)
-    document.addEventListener('focusin', focusin)
-    return () => {
-      document.removeEventListener('keydown', keydown, true)
-      document.removeEventListener('focusin', focusin)
-      if (background) background.inert = wasInert
-      if (previous?.isConnected) previous.focus(); else scope?.focus()
-    }
-  }, [])
-
-  return <div className="dtw-overlay" onClick={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
-    <section ref={dialog} className={`dtw-dialog ${className}`} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} tabIndex={-1}>
-      <header className="dtw-dialog-head">
-        <div><h2 id={`${id}-title`}>{title}</h2><p id={`${id}-description`}>{description}</p></div>
-        <button type="button" className="dtw-icon-button" onClick={onClose} disabled={busy} aria-label={`关闭${title}`}><Icon name="close" /></button>
-      </header>
-      {children}
-    </section>
-  </div>
-}
 
 function AddDialog({ sessions, watchedIds, initialColumn, busy, offline, runtimeReady, error, onClose, onRefresh, onAdd }: {
   sessions: SessionView[]; watchedIds: ReadonlySet<string>; initialColumn: ColumnId; busy: boolean; offline: boolean; runtimeReady: boolean; error?: string
@@ -112,7 +60,15 @@ function AddDialog({ sessions, watchedIds, initialColumn, busy, offline, runtime
   </Dialog>
 }
 
-export function MyFocusBoard({ controller, groupOrder, onNewSession }: { controller: BoardControllerFace; groupOrder?: GroupOrderControllerFace; onNewSession?: (workspaceId?: string) => void | Promise<void> }) {
+export function MyFocusBoard({ controller, groupOrder, onNewSession, locateRequest, onLocated, ideas, onViewIdea }: {
+  ideas?: IdeasController
+  onViewIdea?: (id: string) => void
+  controller: BoardControllerFace
+  groupOrder?: GroupOrderControllerFace
+  onNewSession?: (workspaceId?: string) => void | Promise<void>
+  locateRequest?: { sessionId: string }
+  onLocated?: (request: { sessionId: string }) => void
+}) {
   const subscribe = useCallback((listener: () => void) => controller.subscribe(listener), [controller])
   const getSnapshot = useCallback(() => controller.getSnapshot(), [controller])
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
@@ -127,6 +83,50 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
   const [workspace, setWorkspace] = useState('')
   const [status, setStatus] = useState('')
   const [modal, setModal] = useState<Modal | null>(null)
+  const [summaries, setSummaries] = useState(initialSummaryState)
+  const [summaryError, setSummaryError] = useState<string>()
+  const [discardingSummary, setDiscardingSummary] = useState<string>()
+  const [summaryStartError, setSummaryStartError] = useState<{ sessionId: string; message: string }>()
+  const [startingSummary, setStartingSummary] = useState<string>()
+  const summaryStarts = useRef(new Set<string>())
+  const acceptSummaries = useCallback((next: SummaryState) => {
+    setSummaries(previous => next.revision >= previous.revision ? next : previous)
+  }, [])
+  const refreshSummaries = useCallback(async () => {
+    if (!ideas) return
+    try { acceptSummaries(await ideas.readSummaries()); setSummaryError(undefined) }
+    catch { setSummaryError('暂时无法读取摘要任务，请刷新重试。') }
+  }, [ideas, acceptSummaries])
+  const runningSummary = summaries.tasks.some(summaryIsActive)
+  const pendingSummaryCount = summaries.tasks.filter(task => task.status !== 'completed').length
+  useEffect(() => { if (ideas && state.connected) void refreshSummaries() }, [ideas, state.connected, refreshSummaries])
+  useEffect(() => {
+    if (!ideas || !state.connected || !runningSummary) return
+    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void refreshSummaries() }, 1500)
+    return () => clearInterval(timer)
+  }, [ideas, state.connected, runningSummary, refreshSummaries])
+  const startSummary = async (target: SummaryTarget, retry = false) => {
+    if (!ideas || summaryStarts.current.has(target.sessionId)) return
+    summaryStarts.current.add(target.sessionId)
+    setStartingSummary(target.sessionId)
+    setSummaryStartError(undefined)
+    try {
+      const current = await ideas.readSummaries()
+      acceptSummaries(current)
+      const existing = current.tasks.find(task => task.sessionId === target.sessionId)
+      if (!existing || (retry && existing.status === 'failed')) acceptSummaries(await ideas.startSummary(target, state.board.settings.autoCompleteSummary))
+    } catch (reason) {
+      setSummaryStartError({ sessionId: target.sessionId, message: reason instanceof Error ? reason.message : '摘要任务提交失败，请重试。' })
+      void refreshSummaries()
+    } finally {
+      summaryStarts.current.delete(target.sessionId)
+      setStartingSummary(id => id === target.sessionId ? undefined : id)
+    }
+  }
+  const openSummary = (target: SummaryTarget) => {
+    setModal({ type: 'idea-archive', target })
+    void startSummary(target)
+  }
   const [pending, setPending] = useState(false)
   const pendingRef = useRef(false)
   const [openingId, setOpeningId] = useState<string | null>(null)
@@ -173,6 +173,38 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
   const filtered = !!query.trim() || !!workspace || !!status
   const selectedIds = [...selected].filter(id => watchedIds.has(id))
   const selectableIds = visible.map(row => row.entry.sessionId)
+  const [locating, setLocating] = useState<typeof locateRequest>()
+  useEffect(() => {
+    if (!locateRequest || busy || modal || !state.connected || !state.runtimeReady) return
+    const row = homeRows.find(item => item.entry.sessionId === locateRequest.sessionId)
+    if (!row) {
+      setUndo(null)
+      setNotice(state.error ? '暂时无法定位当前会话，请刷新工作台后重试。' : '当前会话未在关注看板中。')
+      onLocated?.(locateRequest)
+      return
+    }
+    if (!matchesRow(row, query)) setQuery('')
+    if (workspace && workspace !== row.session?.workspaceId) setWorkspace('')
+    if (status && status !== row.status) setStatus('')
+    setCollapsedColumns(previous => previous.has(row.displayColumnId) ? new Set([...previous].filter(id => id !== row.displayColumnId)) : previous)
+    const key = JSON.stringify([row.displayColumnId, activityPane(row), workspaceKey(row)])
+    setCollapsedGroups(previous => previous.has(key) ? new Set([...previous].filter(id => id !== key)) : previous)
+    setLocating(locateRequest)
+  }, [locateRequest, busy, modal, state.connected, state.runtimeReady, state.error, homeRows, query, workspace, status, onLocated])
+  useEffect(() => {
+    if (!locating || locating !== locateRequest) return
+    const frame = requestAnimationFrame(() => {
+      const card = [...(root.current?.querySelectorAll<HTMLElement>('[data-dtw-session]:not([data-dtw-mirrored])') ?? [])]
+        .find(item => item.dataset.dtwSession === locating.sessionId)
+      if (card) {
+        card.focus({ preventScroll: true })
+        card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+      setLocating(undefined)
+      onLocated?.(locating)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [locating, locateRequest, onLocated])
   useEffect(() => { setSelected(new Set()) }, [query, workspace, status])
   const toggleSelected = (id: string) => setSelected(previous => {
     const next = new Set([...previous].filter(value => watchedIds.has(value)))
@@ -196,11 +228,18 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
     } finally { pendingRef.current = false; setPending(false) }
   }
   const command = (value: Command) => perform(() => controller.command(value))
-  const closeModal = () => { if (!busy) setModal(null) }
-  const requestArchive = (ids: string[]) => {
-    controller.clearError(); setLocalError(undefined)
-    setModal({ type: 'archive', targets: ids.map(id => ({ id, title: rows.find(row => row.entry.sessionId === id)?.title ?? id })) })
+  const closeModal = () => {
+    if (busy) return
+    if (modal?.type === 'archive' && modal.fromRemoved) {
+      setLocalError(undefined)
+      setModal({ type: 'removed' })
+    } else setModal(null)
   }
+  const showArchive = (targets: Array<{ id: string; title: string }>, fromRemoved = false) => {
+    controller.clearError(); setLocalError(undefined)
+    setModal({ type: 'archive', targets, fromRemoved })
+  }
+  const requestArchive = (ids: string[]) => showArchive(ids.map(id => ({ id, title: rows.find(row => row.entry.sessionId === id)?.title ?? id })))
   const submitArchive = async () => {
     if (modal?.type !== 'archive' || !controller.archiveSessions) return
     const current = modal
@@ -338,6 +377,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
           </div>
           <div className="dtw-header-actions">
             <button type="button" className="dtw-button" disabled={disabled || !!openingId || Object.keys(noteDrafts).length > 0} aria-pressed={selecting} onClick={() => { clearDrag(); setSelected(new Set()); setSelecting(value => !value) }}>{selecting ? '退出多选' : '多选'}</button>
+            {ideas && <button type="button" className="dtw-button" onClick={() => { setModal({ type: 'summaries' }); void refreshSummaries() }}>摘要任务{pendingSummaryCount ? `（${pendingSummaryCount}）` : ''}</button>}
             <button type="button" className="dtw-button" disabled={state.loading} onClick={() => { setLocalError(undefined); controller.clearError(); setModal({ type: 'removed' }) }}>已取消关注{state.board.excludedSessionIds.length > 0 ? `（${state.board.excludedSessionIds.length}）` : ''}</button>
             <span className={`dtw-connection ${state.connected ? 'dtw-connected' : ''}`} title={state.connected ? state.runtimeReady ? '已连接' : '同步中' : '连接已断开'}><i aria-hidden="true" /><span className="dtw-sr-only">{state.connected ? '已连接' : '连接已断开'}</span></span>
             <button type="button" className="dtw-button" disabled={state.loading} aria-label="打开工作台设置" title="自动纳入、中间列同步展示、聊天背景与使用帮助" onClick={() => { controller.clearError(); setLocalError(undefined); setModal({ type: 'settings' }) }}>设置</button>
@@ -437,6 +477,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
                     onOpen={() => { void openSession(row.entry.sessionId) }} onUnfollow={() => { void unfollow(row.entry.sessionId) }}
                     onMove={(columnId, beforeSessionId) => { void move(row.entry.sessionId, columnId, beforeSessionId) }}
                     onArchive={controller.archiveSessions ? () => requestArchive([row.entry.sessionId]) : undefined}
+                    onIdeaArchive={ideas && onViewIdea && controller.archiveSessions ? () => openSummary({ sessionId: row.entry.sessionId, title: row.title.slice(0, 300) }) : undefined}
                     onRename={() => { controller.clearError(); setLocalError(undefined); setModal({ type: 'rename', sessionId: row.entry.sessionId, title: row.title }) }}
                     onNote={(note, expectedVersion) => command({ type: 'note', sessionId: row.entry.sessionId, note, expectedVersion })}
                     onNotice={message => { setNotice(message); setUndo(null) }}
@@ -530,6 +571,29 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
       {undo && <button className="dtw-text-button" type="button" disabled={disabled || modal !== null} onClick={() => { void restore() }}><Icon name="undo" />撤销取消关注</button>}
       <button type="button" className="dtw-icon-button" aria-label="关闭操作提示" disabled={modal !== null || busy} onClick={dismissToast}><Icon name="close" /></button>
     </aside>}
+    {modal?.type === 'summaries' && <Dialog title="摘要任务" description="查看后台生成进度、待确认草稿和自动完成结果。" busy={false} onClose={closeModal} className="dtw-dialog-add">
+      <div className="dtw-session-options">
+        {summaryError && <p role="alert">{summaryError}</p>}
+        {!summaries.tasks.length && !summaryError && <p role="status">暂无摘要任务。可从会话卡片的更多操作发起。</p>}
+        {summaries.tasks.map(task => <article key={task.ideaId} className="dtw-removed-item">
+          <div className="dtw-removed-main"><strong className="dtw-option-title">{task.title}</strong><p className="dtw-option-meta">{task.status === 'ready' && task.completionError ? '自动完成失败' : summaryTaskLabel[task.status]}</p></div>
+          <div className="dtw-removed-actions"><button type="button" className="dtw-button dtw-button-small" onClick={() => setModal({ type: 'idea-archive', target: task })}>{task.status === 'ready' ? '查看草稿' : '查看任务'}</button>
+            {!summaryIsActive(task) && ideas && <button type="button" className="dtw-button dtw-button-small" disabled={!state.connected || !!discardingSummary} onClick={() => {
+              setDiscardingSummary(task.ideaId)
+              void ideas.discardSummary(task.ideaId).then(acceptSummaries, () => setSummaryError('移除摘要任务失败，请重试。')).finally(() => setDiscardingSummary(undefined))
+            }}>移除任务</button>}
+          </div>
+        </article>)}
+      </div>
+      <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={!state.connected} onClick={() => { void refreshSummaries() }}>刷新</button><button type="button" className="dtw-button" onClick={closeModal}>关闭</button></footer>
+    </Dialog>}
+    {modal?.type === 'idea-archive' && ideas && onViewIdea && <IdeaArchiveDialog key={modal.target.sessionId}
+      target={modal.target} task={summaries.tasks.find(task => task.sessionId === modal.target.sessionId)}
+      taskError={summaryStartError?.sessionId === modal.target.sessionId ? summaryStartError.message : summaryError}
+      ideas={ideas} board={controller} starting={startingSummary === modal.target.sessionId}
+      onStart={() => { void startSummary({ sessionId: modal.target.sessionId, title: modal.target.title }, true) }}
+      onFinish={async id => acceptSummaries(await ideas.finishSummary(id))}
+      onClose={closeModal} onViewIdea={id => { setModal(null); onViewIdea(id) }} />}
     {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={async (ids, columnId) => {
       const success = await command({ type: 'add', sessionIds: ids, columnId })
       if (success) { revealColumn(columnId); ids.forEach(id => revealGroup(columnId, id)); setModal(null); setNotice(`已关注 ${ids.length} 条会话。`); setUndo(null) }
@@ -572,6 +636,16 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
           </div>
         </section>
         <section>
+          <strong>摘要生成后自动保存并归档</strong>
+          <p>开启后，主动提交的新摘要会在后台保存为点子，并归档原会话，无需逐条确认。可从「摘要任务」查看结果和重试失败的步骤。</p>
+          <div className="dtw-auto">
+            <span className="dtw-auto-title">{state.board.settings.autoCompleteSummary ? '已开启' : '已关闭'}</span>
+            <button type="button" role="switch" className="dtw-switch" aria-label="摘要生成后自动保存并归档" aria-checked={state.board.settings.autoCompleteSummary} disabled={disabled} onClick={() => {
+              void command({ type: 'autoCompleteSummary', enabled: !state.board.settings.autoCompleteSummary })
+            }}><span /></button>
+          </div>
+        </section>
+        <section>
           <strong>聊天背景</strong>
           <p>独立保存背景偏好，不依赖外部主题插件。默认关闭，仅浅色模式生效。</p>
           <ChatBackgroundSettings embedded value={state.board.settings.chatBackground} busy={busy} disabled={disabled} error={error} onSave={async value => {
@@ -596,13 +670,13 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
       </div>
       <footer className="dtw-dialog-footer"><button type="button" className="dtw-button dtw-button-primary" disabled={busy} onClick={closeModal}>完成</button></footer>
     </Dialog>}
-    {modal?.type === 'archive' && <Dialog title={modal.result ? '归档结果' : '归档会话'} description="使用 DSH 原生归档，成功后自动取消关注，不删除会话。运行中的活动不会被强制停止；批量逐条执行，可能部分成功。恢复归档请使用 DSH 原生入口。" busy={busy} onClose={closeModal}>
+    {modal?.type === 'archive' && <Dialog title={modal.result ? '归档结果' : '归档会话'} description={modal.fromRemoved ? '使用 DSH 原生归档，归档后仍保留这条取消关注记录。运行中的活动不会被强制停止。恢复归档请使用 DSH 原生入口。' : '使用 DSH 原生归档，成功后自动取消关注，不删除会话。运行中的活动不会被强制停止；批量逐条执行，可能部分成功。恢复归档请使用 DSH 原生入口。'} busy={busy} onClose={closeModal}>
       <div className="dtw-bulk-preview">
         {modal.result ? <><p role="status">已归档 {modal.result.items.filter(item => item.ok).length} 条，失败 {modal.result.items.filter(item => !item.ok).length} 条。</p><ul>{modal.result.items.map(item => <li key={item.sessionId}><strong>{item.title}</strong>：{item.message}</li>)}</ul>{modal.result.syncWarning && <p role="alert">{modal.result.syncWarning}</p>}</> : <ul>{modal.targets.map(target => <li key={target.id}>{target.title}</li>)}</ul>}
         {error && <p role="alert">{error}</p>}
         {!state.connected && <p role="status">连接已断开，请恢复连接后重试。</p>}
       </div>
-      <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>{modal.result ? '关闭' : '取消'}</button>
+      <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>{modal.fromRemoved ? '返回已取消关注' : modal.result ? '关闭' : '取消'}</button>
         {(!modal.result || modal.result.items.some(item => !item.ok)) && <button type="button" className="dtw-button dtw-button-primary" disabled={disabled || !controller.archiveSessions} onClick={() => { void submitArchive() }}>{busy ? '正在归档…' : modal.result ? '重试失败项' : `确认归档 ${modal.targets.length} 条会话`}</button>}
       </footer>
     </Dialog>}
@@ -632,8 +706,9 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession }: { control
         <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>取消</button><button type="submit" className="dtw-button dtw-button-primary" disabled={disabled || !modal.title.trim()}>{busy ? '保存中…' : '保存名称'}</button></footer>
       </form>
     </Dialog>}
-    {modal?.type === 'removed' && <Dialog title="已取消关注" description="查看已移出的会话，按需恢复关注。原对话仍保留在 DSH 中。" busy={busy} onClose={closeModal} className="dtw-dialog-add">
-      <RemovedList state={state} busy={busy} error={error} openingId={openingId} onRestore={restoreRemoved} onOpen={openSession} onRefresh={refresh} />
+    {modal?.type === 'removed' && <Dialog title="已取消关注" description="查看已移出的会话，按需恢复关注或归档原对话。" busy={busy} onClose={closeModal} className="dtw-dialog-add">
+      <RemovedList state={state} busy={busy} error={error} openingId={openingId} onRestore={restoreRemoved} onOpen={openSession} onRefresh={refresh}
+        onArchive={controller.archiveSessions ? (id, title) => showArchive([{ id, title }], true) : undefined} />
       <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>返回看板</button></footer>
     </Dialog>}
 

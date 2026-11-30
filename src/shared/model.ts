@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const VERSION = '0.21.4'
+export const VERSION = '0.22.2'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
@@ -46,7 +46,7 @@ export type ChatBackground = z.infer<typeof chatBackgroundSchema>
 export const stateSchema = z.object({
   schemaVersion: z.literal(1),
   revision: z.number().int().nonnegative(),
-  settings: z.object({ autoCollect: z.boolean(), autoCollectSidechat: z.boolean().default(false), lockDefaultModel: z.boolean().default(false), defaultModelSelection: modelSelectionSchema.default(LOCKED_DEFAULT_MODEL), copySessionName: z.boolean().default(false), chatBackground: chatBackgroundSchema.default({ enabled: false, color: DEFAULT_CHAT_BACKGROUND }), mirrorActivity: z.boolean().default(true) }).strict(),
+  settings: z.object({ autoCollect: z.boolean(), autoCollectSidechat: z.boolean().default(false), lockDefaultModel: z.boolean().default(false), defaultModelSelection: modelSelectionSchema.default(LOCKED_DEFAULT_MODEL), copySessionName: z.boolean().default(false), chatBackground: chatBackgroundSchema.default({ enabled: false, color: DEFAULT_CHAT_BACKGROUND }), mirrorActivity: z.boolean().default(true), autoCompleteSummary: z.boolean().default(false) }).strict(),
   entries: z.array(entrySchema).max(20000),
   excludedSessionIds: z.array(sessionIdSchema).max(100000),
   removedEntries: z.array(removedEntrySchema).max(100000).default([]),
@@ -71,7 +71,7 @@ export type WatchEntry = z.infer<typeof entrySchema>
 export type RemovedEntry = z.infer<typeof removedEntrySchema>
 export type BoardState = z.infer<typeof stateSchema>
 export function initialState(): BoardState {
-  return { schemaVersion: 1, revision: 0, settings: { autoCollect: false, autoCollectSidechat: false, lockDefaultModel: false, defaultModelSelection: { ...LOCKED_DEFAULT_MODEL }, copySessionName: false, chatBackground: { enabled: false, color: DEFAULT_CHAT_BACKGROUND }, mirrorActivity: true }, entries: [], excludedSessionIds: [], removedEntries: [] }
+  return { schemaVersion: 1, revision: 0, settings: { autoCollect: false, autoCollectSidechat: false, lockDefaultModel: false, defaultModelSelection: { ...LOCKED_DEFAULT_MODEL }, copySessionName: false, chatBackground: { enabled: false, color: DEFAULT_CHAT_BACKGROUND }, mirrorActivity: true, autoCompleteSummary: false }, entries: [], excludedSessionIds: [], removedEntries: [] }
 }
 export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('add'), sessionIds: z.array(sessionIdSchema).min(1).max(500), columnId: columnSchema }).strict(),
@@ -87,6 +87,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('copySettings'), includeName: z.boolean() }).strict(),
   z.object({ type: z.literal('chatBackground'), value: chatBackgroundSchema }).strict(),
   z.object({ type: z.literal('mirrorActivity'), enabled: z.boolean() }).strict(),
+  z.object({ type: z.literal('autoCompleteSummary'), enabled: z.boolean() }).strict(),
 ])
 export type Command = z.infer<typeof commandSchema>
 export type RuntimeStatus = 'running' | 'waiting' | 'unread' | 'idle' | 'unknown'

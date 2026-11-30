@@ -24,9 +24,23 @@ export function apply(ctx: any): void {
     const disposers: Array<() => void> = [() => sheet.remove(), controller.start(), () => ideas.dispose(), () => groupOrder.dispose()]
     disposers.push(installChatBackground(controller))
     const slots = ctx.get('slots')
+    let locateRequest: { sessionId: string } | undefined
+    const locateListeners = new Set<() => void>()
+    const subscribeLocate = (listener: () => void) => {
+      locateListeners.add(listener)
+      return () => { locateListeners.delete(listener) }
+    }
+    const getLocateRequest = () => locateRequest
+    const finishLocate = (request: { sessionId: string }) => {
+      if (locateRequest !== request) return
+      locateRequest = undefined
+      for (const listener of locateListeners) listener()
+    }
     const Page = () => {
+      const request = React.useSyncExternalStore(subscribeLocate, getLocateRequest)
       React.useEffect(() => controller.activate(), [])
-      return <WorkbenchPage board={controller} ideas={ideas} groupOrder={groupOrder} onNewSession={workspaceId => openNewSessionPage(ctx, workspaceId)} onOpenMonitor={() => ctx.get('layout').selectPanel('sentinel')} />
+      return <WorkbenchPage board={controller} ideas={ideas} groupOrder={groupOrder} locateRequest={request} onLocated={finishLocate}
+        onNewSession={workspaceId => openNewSessionPage(ctx, workspaceId)} onOpenMonitor={() => ctx.get('layout').selectPanel('sentinel')} />
     }
     const Icon = ({ size = 17 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m6-16v16"/></svg>
     try {
@@ -34,7 +48,14 @@ export function apply(ctx: any): void {
       disposers.push(slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: '我的任务工作台' }, Icon)))
     } catch (error) { for (const dispose of disposers.reverse()) dispose(); throw error }
     // 顶部入口单独挂载，旧宿主没有此槽位时保留侧边栏与看板。
-    try { disposers.push(registerHeaderEntry(slots, ctx.get('layout'))) }
+    try {
+      disposers.push(registerHeaderEntry(slots, () => {
+        const sessionId = ctx.get('uiWorkspace').selection.getSnapshot().sessionId
+        locateRequest = sessionId ? { sessionId } : undefined
+        ctx.get('layout').selectPanel(PANEL_ID)
+        for (const listener of locateListeners) listener()
+      }))
+    }
     catch { console.warn('[dsh-task-workbench] 顶部工作台入口不可用，请从侧边栏打开') }
     // 新宿主提供会话上下文菜单；旧宿主继续使用原生复制，不影响看板。
     try {

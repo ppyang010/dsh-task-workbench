@@ -43,12 +43,41 @@ async function open(withTools = true) {
     defaultWrites.push(selection)
     await saveSelection.call(this, selection)
   } })
-  ctx.provide('llm', { resolveCallConfig: async selection => {
-    if (selection.model === 'unavailable') throw new Error('合成模型不可用')
-    return selection
-  } })
-  ctx.provide('sessionQuery', { listSessions: async () => [{ header: { id: 'fixture-main' }, formatStatus: 'current' }, { header: { id: 'fixture-fork', parentSession: 'fixture-main', isSeeded: true }, formatStatus: 'current' }] })
-  ctx.provide('workspaceRegistry', { archivedSessionIds: [], get: id => id === 'fixture-workspace' ? { sessionIds: ['fixture-main'] } : id === 'fixture-other' ? { sessionIds: ['fixture-fork'] } : undefined })
+  ctx.provide('llm', {
+    resolveCallConfig: async selection => {
+      if (selection.model === 'unavailable') throw new Error('合成模型不可用')
+      return selection
+    },
+    async *stream(request) {
+      assert.ok(request.signal instanceof AbortSignal)
+      assert.match(request.messages[0].content[0].text, /合成问题/)
+      assert.doesNotMatch(request.messages[0].content[0].text, /工具输出/)
+      yield { type: 'text-delta', index: 0, text: '合成标题\n- 摘要' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '合成标题\n- 摘要' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  })
+  ctx.provide('sessionQuery', {
+    listSessions: async () => [{ header: { id: 'fixture-main' }, formatStatus: 'current' }, { header: { id: 'fixture-fork', parentSession: 'fixture-main', isSeeded: true }, formatStatus: 'current' }],
+    readSession: async id => {
+      assert.match(id, /^fixture-summary-/)
+      return { events: [
+        { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '合成问题' }] } },
+        { type: 'tool/result', data: { content: [{ type: 'text', text: '工具输出' }] } },
+      ] }
+    },
+  })
+  const archivedSessionIds = []
+  const archiveCalls = []
+  ctx.provide('workspaceRegistry', {
+    archivedSessionIds,
+    get: id => id === 'fixture-workspace' ? { sessionIds: ['fixture-main'] } : id === 'fixture-other' ? { sessionIds: ['fixture-fork'] } : undefined,
+    async archiveSession(id, options) {
+      archiveCalls.push({ id, options })
+      if (id.includes('-active-')) throw new Error('合成会话仍有活动')
+      archivedSessionIds.push(id)
+    },
+  })
   ctx.provide('remoteAccess', { decide: () => ({ kind: 'deny', reason: '仅 owner 测试' }) })
   await ctx.plugin(Typert)
   await ctx.plugin(Gateway, {})
@@ -82,10 +111,52 @@ async function open(withTools = true) {
   assert.equal(invalidEnvelope.ok, false, '真实 RPC 必须拒绝缺少 args 的 payload')
   const initial = await call('read')
   assert.equal(initial.ok, true, JSON.stringify(initial))
-  return { ctx, call, callIdea, callGroupOrder, hostFiber, defaultWrites }
+  return { ctx, call, callIdea, callGroupOrder, hostFiber, defaultWrites, archiveCalls }
 }
 let current = await open()
 try {
+  const target = { sessionId: `fixture-summary-${randomUUID()}`, title: '合成摘要任务' }
+  const started = await current.callIdea('startSummary', { target })
+  assert.equal(started.ok, true, JSON.stringify(started))
+  const task = started.value.tasks.find(item => item.sessionId === target.sessionId)
+  assert.equal(task.status, 'running')
+  let resultTask
+  for (let i = 0; i < 30; i++) {
+    resultTask = (await current.callIdea('summaryTasks')).value.tasks.find(item => item.ideaId === task.ideaId)
+    if (resultTask.status !== 'running') break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(resultTask?.status, 'ready')
+  assert.deepEqual(resultTask.draft, { title: '合成标题', content: '- 摘要', partial: false })
+  assert.ok((await current.callIdea('finishSummary', { ideaId: task.ideaId })).value.tasks.some(item => item.ideaId === task.ideaId))
+  assert.equal((await current.callIdea('mutate', { request: { type: 'createIdea', id: task.ideaId, value: { title: '合成标题', content: '- 摘要', kind: 'spark', tags: [], folderIds: [], sessionIds: [target.sessionId] } } })).ok, true)
+  current.ctx.get('workspaceRegistry').archivedSessionIds.push(target.sessionId)
+  assert.ok(!(await current.callIdea('finishSummary', { ideaId: task.ideaId })).value.tasks.some(item => item.ideaId === task.ideaId))
+  const created = (await current.callIdea('read')).value.ideas.find(idea => idea.id === task.ideaId)
+  assert.equal((await current.callIdea('mutate', { request: { type: 'trashIdea', id: task.ideaId, expectedVersion: created.version } })).ok, true)
+  assert.equal((await current.call('read')).value.settings.autoCompleteSummary, false)
+  assert.equal((await current.call('mutate', { request: { type: 'autoCompleteSummary', enabled: true } })).value.settings.autoCompleteSummary, true)
+  for (const activity of ['idle', 'active']) {
+    const target = { sessionId: `fixture-summary-${activity}-${randomUUID()}`, title: '合成自动完成任务' }
+    const started = await current.callIdea('startAutomaticSummary', { target })
+    assert.equal(started.ok, true, JSON.stringify(started))
+    const { ideaId } = started.value.tasks.find(item => item.sessionId === target.sessionId)
+    let settled
+    for (let i = 0; i < 50; i++) {
+      settled = (await current.callIdea('summaryTasks')).value.tasks.find(item => item.ideaId === ideaId)
+      if (settled.status === 'ready' || settled.status === 'completed') break
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.equal(settled?.status, activity === 'idle' ? 'completed' : 'ready')
+    if (activity === 'active') assert.match(settled.completionError, /点子已保存/)
+    assert.deepEqual(current.archiveCalls.at(-1), { id: target.sessionId, options: { stopActivity: false } })
+    const saved = (await current.callIdea('read')).value.ideas.filter(idea => idea.id === ideaId)
+    assert.equal(saved.length, 1)
+    assert.deepEqual(saved[0].sessionIds, [target.sessionId])
+    assert.equal((await current.callIdea('mutate', { request: { type: 'trashIdea', id: ideaId, expectedVersion: saved[0].version } })).ok, true)
+    await current.callIdea('discardSummary', { ideaId })
+  }
+  await current.call('mutate', { request: { type: 'autoCompleteSummary', enabled: false } })
   const defaults = current.ctx.get('agentDefaultModel')
   await current.call('mutate', { request: { type: 'defaultModelLock', enabled: false } })
   const baseline = { provider: 'magpie-responses', model: 'codex/gpt-6.2-sol', reasoningEffort: 'medium' }

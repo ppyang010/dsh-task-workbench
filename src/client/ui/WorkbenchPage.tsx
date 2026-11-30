@@ -8,7 +8,9 @@ import { SentinelPage } from './SentinelPage.tsx'
 import type { SentinelState } from '../sentinel.ts'
 
 /** 保留关注筛选与点子草稿，哨兵仅在当前页签读取。 */
-export function WorkbenchPage({ board, ideas, groupOrder, onNewSession, onOpenMonitor, loadSentinels }: {
+export function WorkbenchPage({ board, ideas, groupOrder, onNewSession, onOpenMonitor, loadSentinels, locateRequest, onLocated }: {
+  locateRequest?: { sessionId: string }
+  onLocated?: (request: { sessionId: string }) => void
   board: BoardControllerFace
   ideas: IdeasController
   groupOrder: GroupOrderController
@@ -18,6 +20,13 @@ export function WorkbenchPage({ board, ideas, groupOrder, onNewSession, onOpenMo
 }) {
   const [tab, setTab] = useState<'focus' | 'ideas' | 'sentinel'>('focus')
   const [ideasVisited, setIdeasVisited] = useState(false)
+  const [ideaToView, setIdeaToView] = useState<{ id: string }>()
+  const viewIdea = (id: string) => {
+    setIdeaToView({ id })
+    setIdeasVisited(true)
+    setTab('ideas')
+  }
+  useEffect(() => { if (locateRequest) setTab('focus') }, [locateRequest])
   useEffect(() => {
     if (tab !== 'focus') return
     return groupOrder.activate()
@@ -33,7 +42,7 @@ export function WorkbenchPage({ board, ideas, groupOrder, onNewSession, onOpenMo
       <button type="button" aria-pressed={tab === 'sentinel'} onClick={() => setTab('sentinel')}>哨兵</button>
     </nav>
     {tab === 'sentinel' && <div className="dtw-module-body"><SentinelPage board={board} onOpenMonitor={onOpenMonitor} load={loadSentinels} /></div>}
-    <div className="dtw-module-body" hidden={tab !== 'focus'}><MyFocusBoard controller={board} groupOrder={groupOrder} onNewSession={onNewSession} /></div>
-    {ideasVisited && <div className="dtw-module-body" hidden={tab !== 'ideas'}><IdeasPage controller={ideas} board={board} /></div>}
+    <div className="dtw-module-body" hidden={tab !== 'focus'}><MyFocusBoard controller={board} ideas={ideas} onViewIdea={viewIdea} groupOrder={groupOrder} onNewSession={onNewSession} locateRequest={tab === 'focus' ? locateRequest : undefined} onLocated={onLocated} /></div>
+    {ideasVisited && <div className="dtw-module-body" hidden={tab !== 'ideas'}><IdeasPage controller={ideas} board={board} openRequest={ideaToView} /></div>}
   </div>
 }

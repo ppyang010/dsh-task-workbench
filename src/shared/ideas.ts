@@ -3,6 +3,12 @@ import { sessionIdSchema } from './model.ts'
 
 export const IDEAS_DOMAIN = 'ppyang010_task_workbench_ideas'
 export const IDEAS_RPC = 'ppyangTaskWorkbenchIdeas'
+export const sessionIdeaDraftSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  content: z.string().trim().min(1).max(40000),
+  partial: z.boolean(),
+}).strict()
+export type SessionIdeaDraft = z.infer<typeof sessionIdeaDraftSchema>
 export const IDEA_KINDS = [
   { id: 'project', label: '项目点子' },
   { id: 'skill', label: '技能点子' },
