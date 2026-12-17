@@ -1,6 +1,6 @@
 {
   "name": "@ppyang010/dsh-task-workbench",
-  "version": "0.22.3",
+  "version": "0.26.0",
   "description": "DSH 我的任务工作台：跨工作区关注原生会话，独立记录点子并关联已有会话。",
   "type": "module",
   "license": "MIT",
@@ -14,7 +14,7 @@
   "engines": { "node": ">=22.15", "dsh": ">=0.2.1-rc.2" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web", "inject": ["slots", "connection", "sessions", "workspaces", "uiSession", "uiWorkspace", "layout"] },
+    "client": { "platform": "web", "inject": ["slots", "connection", "sessions", "workspaces", "uiSession", "uiSession.sessionStatus", "uiWorkspace", "layout"] },
     "compatibility": { "dshReleases": { "0.2.1-rc.2": "compatible" } }
   },
   "scripts": {
@@ -25,7 +25,7 @@
     "pack:check": "node scripts/verify-package.mjs",
     "prepack": "node scripts/build.mjs"
   },
-  "dependencies": { "zod": "4.4.3" },
+  "dependencies": { "yaml": "2.9.1", "zod": "4.4.3" },
   "peerDependencies": { "@deepseek-ai/cordis": "~4.0.5", "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.2", "react": ">=18.3.1 <20" },
   "devDependencies": { "@types/node": "^24.0.0", "@types/react": "^18.3.0", "@types/react-dom": "^18.3.0", "esbuild": "^0.25.0", "react": "18.3.1", "react-dom": "18.3.1", "tsx": "^4.20.0", "typescript": "^5.9.0" },
   "publishConfig": { "access": "public" }

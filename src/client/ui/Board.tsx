@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { BoardActionsMenu } from './BoardActionsMenu.tsx'
+import { CompletedDrawer } from './CompletedDrawer.tsx'
 import { Dialog } from './Dialog.tsx'
+import { TitleDialog } from './TitleDialog.tsx'
+import { TitleBatch, TitleSettings, type Trigger } from './TitleBatch.tsx'
+import { cardActions, type CardAction, type TitleRecord } from '../../shared/model.ts'
 import { IdeaArchiveDialog } from './IdeaArchiveDialog.tsx'
 import type { IdeasController } from '../ideas-controller.ts'
 import { initialSummaryState, summaryIsActive, summaryTaskLabel, type SummaryState, type SummaryTarget } from '../../shared/summary-tasks.ts'
 import { DefaultModelSettings } from './DefaultModelSettings.tsx'
-import { COLUMNS, STATUS_LABELS, type ArchiveBatchResult, type BoardControllerFace, type ColumnId, type Command, type SessionView, type WatchEntry } from '../../shared/model.js'
+import { BOARD_COLUMNS, COLUMNS, STATUS_LABELS, type ArchiveBatchResult, type BoardControllerFace, type ColumnId, type Command, type SessionView, type WatchEntry } from '../../shared/model.js'
 import { Icon } from './Icons.js'
 import { activityPane, isRunningMirror, isWaitingPaneRow, moveAnchor, formatUpdatedAt, getAddDisabledReason, getBoardRows, groupWorkspaces, groupWorkspaceId, orderWorkspaceGroups, groupOrderStillCurrent, workspaceKey, locateDropTarget, matchesRow, matchesSession, uniqueSessions, workspaceOptions, type BoardRow } from './board-helpers.js'
 import { SessionCard, StatusBadge, type NoteDraft } from './SessionCard.js'
@@ -14,9 +19,10 @@ import { initialGroupOrder, type GroupDragSnapshot, type GroupOrderClientState, 
 
 interface UndoEntry { entry: WatchEntry }
 interface DropPosition { columnId: ColumnId; beforeSessionId?: string; targetSessionId?: string; edge?: 'before' | 'after' }
-type Modal = { type: 'idea-archive'; target: SummaryTarget } | { type: 'summaries' } | { type: 'settings' } | { type: 'archive'; targets: Array<{ id: string; title: string }>; result?: ArchiveBatchResult; fromRemoved?: boolean } | { type: 'bulk-unfollow'; ids: string[] } | { type: 'add'; columnId: ColumnId } | { type: 'removed' } | { type: 'rename'; sessionId: string; title: string }
+type Modal = { type: 'completed' | 'placement-help' } | { type: 'idea-archive'; target: SummaryTarget } | { type: 'summaries' } | { type: 'settings' } | { type: 'archive'; targets: Array<{ id: string; title: string }>; result?: ArchiveBatchResult; fromRemoved?: boolean } | { type: 'bulk-unfollow'; ids: string[] } | { type: 'add'; columnId: ColumnId } | { type: 'removed' } | { type: 'rename' | 'ai-rename'; sessionId: string; title: string }
 const MAX_SELECTION = 500
 const PAGE_SIZE = 80
+const countBadge = (count: number) => count > 0 ? <span className="dtw-action-count">{count}</span> : null
 const EMPTY_GROUP_ORDER: GroupOrderClientState = { data: initialGroupOrder(), loaded: false, loading: false, saving: false }
 
 function AddDialog({ sessions, watchedIds, initialColumn, busy, offline, runtimeReady, error, onClose, onRefresh, onAdd }: {
@@ -82,7 +88,12 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const [query, setQuery] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [status, setStatus] = useState('')
-  const [modal, setModal] = useState<Modal | null>(null)
+  const [modal, setModal] = useState<Modal | { type: 'titles'; ids: string[]; trigger?: Trigger; hidden: string[] } | { type: 'undo-title'; record: TitleRecord } | null>(null)
+  const history = useMemo(() => new Map(state.board.titleHistory?.map(item => [item.sessionId, item])), [state.board.titleHistory])
+  const undoTitle = (id: string) => {
+    const record = history.get(id)
+    if (record) { controller.clearError(); setLocalError(undefined); setModal({ type: 'undo-title', record }) }
+  }
   const [summaries, setSummaries] = useState(initialSummaryState)
   const [summaryError, setSummaryError] = useState<string>()
   const [discardingSummary, setDiscardingSummary] = useState<string>()
@@ -155,7 +166,8 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const autoId = useId()
   const mirrorId = useId()
   const rows = useMemo(() => getBoardRows(state), [state])
-  const homeRows = useMemo(() => rows.filter(row => !row.mirrored), [rows])
+  const homeRows = useMemo(() => rows.filter(row => !row.mirrored && row.entry.columnId !== 'completed'), [rows])
+  const completedRows = useMemo(() => rows.filter(row => row.entry.columnId === 'completed'), [rows])
   const workspaces = useMemo(() => workspaceOptions(state.sessions), [state.sessions])
   const watchedIds = useMemo(() => new Set(state.board.entries.map(entry => entry.sessionId)), [state.board.entries])
   const grouped = useMemo(() => Object.fromEntries(COLUMNS.map(column => [column.id, rows.filter(row => row.displayColumnId === column.id)])) as Record<ColumnId, BoardRow[]>, [rows])
@@ -176,11 +188,16 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const [locating, setLocating] = useState<typeof locateRequest>()
   useEffect(() => {
     if (!locateRequest || busy || modal || !state.connected || !state.runtimeReady) return
-    const row = homeRows.find(item => item.entry.sessionId === locateRequest.sessionId)
+    const row = rows.find(item => !item.mirrored && item.entry.sessionId === locateRequest.sessionId)
     if (!row) {
       setUndo(null)
       setNotice(state.error ? '暂时无法定位当前会话，请刷新工作台后重试。' : '当前会话未在关注看板中。')
       onLocated?.(locateRequest)
+      return
+    }
+    if (row.entry.columnId === 'completed') {
+      setModal({ type: 'completed' })
+      setLocating(locateRequest)
       return
     }
     if (!matchesRow(row, query)) setQuery('')
@@ -190,7 +207,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     const key = JSON.stringify([row.displayColumnId, activityPane(row), workspaceKey(row)])
     setCollapsedGroups(previous => previous.has(key) ? new Set([...previous].filter(id => id !== key)) : previous)
     setLocating(locateRequest)
-  }, [locateRequest, busy, modal, state.connected, state.runtimeReady, state.error, homeRows, query, workspace, status, onLocated])
+  }, [locateRequest, busy, modal, state.connected, state.runtimeReady, state.error, rows, query, workspace, status, onLocated])
   useEffect(() => {
     if (!locating || locating !== locateRequest) return
     const frame = requestAnimationFrame(() => {
@@ -290,14 +307,29 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const toggleColumn = (columnId: ColumnId) => setCollapsedColumns(previous => {
     const next = new Set(previous)
     if (next.has(columnId)) next.delete(columnId)
-    else if (next.size < COLUMNS.length - 1) next.add(columnId)
+    else if (next.size < BOARD_COLUMNS.length - 1) next.add(columnId)
     return next
   })
+  const orderCards = async (action: CardAction, sessionIds: string[]) => {
+    if (!state.runtimeReady || !sessionIds.length) return
+    const ids = new Set(sessionIds)
+    const groupKey = (row: BoardRow) => JSON.stringify([row.entry.columnId, workspaceKey(row), !!row.entry.pinned])
+    const groups = new Set(homeRows.filter(row => ids.has(row.entry.sessionId)).map(groupKey))
+    const members = homeRows.filter(row => groups.has(groupKey(row))).map(row => ({ sessionId: row.entry.sessionId, workspaceId: row.session?.workspaceId ?? '' }))
+    if (await command({ type: 'orderCards', action, expectedRevision: state.board.revision, sessionIds, members })) {
+      setNotice(`${ids.size} 条卡片已按组${cardActions[action]}。`)
+      if (selecting) { setSelected(new Set()); setSelecting(false) }
+    }
+  }
   const move = async (sessionId: string, columnId: ColumnId, beforeSessionId?: string) => {
+    const before = controller.getSnapshot().board.entries.find(e => e.sessionId === sessionId)?.columnId
     if (await command({ type: 'move', sessionId, columnId, ...(beforeSessionId ? { beforeSessionId } : {}) })) {
       revealColumn(columnId)
       revealGroup(columnId, sessionId)
-      setNotice(`已调整至「${COLUMNS.find(column => column.id === columnId)?.title}」中的指定位置。`)
+      setNotice(`已移至「${COLUMNS.find(column => column.id === columnId)?.title}」。`)
+      if (before && before !== columnId && columnId === 'completed' && controller.getSnapshot().board.titleOptions?.completed) {
+        setModal({ type: 'titles', ids: [sessionId], trigger: 'completed', hidden: [] })
+      }
     }
   }
   const unfollow = async (sessionId: string) => {
@@ -336,12 +368,12 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     if (element?.dataset.dtwSession === draggingRef.current) return { columnId, beforeSessionId: draggingRef.current ?? undefined }
     const source = rows.find(row => !row.mirrored && row.entry.sessionId === draggingRef.current)
     const paneRows = columnId === 'waiting' ? grouped.waiting.filter(isWaitingPaneRow) : grouped[columnId].filter(row => !row.mirrored)
-    const ownRows = paneRows.filter(row => source && workspaceKey(row) === workspaceKey(source))
+    const ownRows = paneRows.filter(row => source && !row.mirrored && row.entry.pinned === source.entry.pinned && workspaceKey(row) === workspaceKey(source))
     const ownIds = new Set(ownRows.map(row => row.entry.sessionId))
     const groupElement = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-dtw-workspace]')].find(node => node.dataset.dtwWorkspace === (source && workspaceKey(source)))
     const hoveredGroup = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-dtw-workspace]') : null
     // 拖入其他工作区的区域只改变分类，不能改变会话所属工作区。
-    if (hoveredGroup && hoveredGroup !== groupElement) return { columnId }
+    if (hoveredGroup && hoveredGroup !== groupElement) return source?.entry.columnId === columnId ? { columnId, beforeSessionId: source.entry.sessionId } : { columnId }
     const nodes = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-dtw-session]')].filter(node => ownIds.has(node.dataset.dtwSession ?? ''))
     const boxes = nodes.filter(node => node.dataset.dtwSession !== draggingRef.current && node.getClientRects().length > 0).map(node => {
       const rect = node.getBoundingClientRect()
@@ -364,6 +396,15 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   }
   const restore = async () => { if (undo) await restoreRemoved(undo.entry.sessionId) }
 
+  const selectionDisabled = disabled || !!openingId || Object.keys(noteDrafts).length > 0
+  const selectionLabel = selecting ? '退出多选' : '多选'
+  const toggleSelection = () => { clearDrag(); setSelected(new Set()); setSelecting(value => !value) }
+  const openBoardDialog = (type: 'completed' | 'removed' | 'placement-help' | 'settings') => {
+    controller.clearError()
+    setLocalError(undefined)
+    setModal({ type })
+  }
+
   return <div className="dtw-root dtw-compact" ref={root} tabIndex={-1} aria-label="我的任务工作台">
     <main className="dtw-main" aria-busy={busy}>
       <header className="dtw-header">
@@ -376,42 +417,54 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
             </div>
           </div>
           <div className="dtw-header-actions">
-            <button type="button" className="dtw-button" disabled={disabled || !!openingId || Object.keys(noteDrafts).length > 0} aria-pressed={selecting} onClick={() => { clearDrag(); setSelected(new Set()); setSelecting(value => !value) }}>{selecting ? '退出多选' : '多选'}</button>
-            {ideas && <button type="button" className="dtw-button" onClick={() => { setModal({ type: 'summaries' }); void refreshSummaries() }}>摘要任务{pendingSummaryCount ? `（${pendingSummaryCount}）` : ''}</button>}
-            <button type="button" className="dtw-button" disabled={state.loading} onClick={() => { setLocalError(undefined); controller.clearError(); setModal({ type: 'removed' }) }}>已取消关注{state.board.excludedSessionIds.length > 0 ? `（${state.board.excludedSessionIds.length}）` : ''}</button>
-            <span className={`dtw-connection ${state.connected ? 'dtw-connected' : ''}`} title={state.connected ? state.runtimeReady ? '已连接' : '同步中' : '连接已断开'}><i aria-hidden="true" /><span className="dtw-sr-only">{state.connected ? '已连接' : '连接已断开'}</span></span>
-            <button type="button" className="dtw-button" disabled={state.loading} aria-label="打开工作台设置" title="自动纳入、中间列同步展示、聊天背景与使用帮助" onClick={() => { controller.clearError(); setLocalError(undefined); setModal({ type: 'settings' }) }}>设置</button>
-            <button type="button" className="dtw-button" disabled={disabled || !state.runtimeReady || !onNewSession} title={workspace ? `在「${workspaces.find(item => item.id === workspace)?.title ?? '所选工作区'}」新建会话` : '沿用当前工作区新建会话；无有效工作区时进入选择页'} onClick={() => { void perform(async () => { await onNewSession?.(workspace || undefined); return true }) }}><Icon name="plus" />新建会话</button>
-            <button type="button" className="dtw-button dtw-button-primary" disabled={disabled || !state.runtimeReady} onClick={() => setModal({ type: 'add', columnId: 'focus' })}><Icon name="plus" />添加已有会话</button>
+            <div className="dtw-header-action-group">
+              <button type="button" className="dtw-button dtw-wide-action" disabled={selectionDisabled} aria-pressed={selecting} onClick={toggleSelection}>{selectionLabel}</button>
+              <button type="button" className="dtw-button" disabled={state.loading} onClick={() => openBoardDialog('removed')}>已取消关注</button>
+              <button type="button" className="dtw-button dtw-wide-action" onClick={() => openBoardDialog('completed')}>阶段完成{countBadge(completedRows.length)}</button>
+              <BoardActionsMenu>{close => <>
+                <button type="button" className="dtw-narrow-action" disabled={selectionDisabled} onClick={() => { close(); toggleSelection() }}><Icon name="board" />{selectionLabel}</button>
+                <button type="button" className="dtw-narrow-action" onClick={() => { close(); openBoardDialog('completed') }}><Icon name="folder" />阶段完成{countBadge(completedRows.length)}</button>
+                <button type="button" onClick={() => { close(); openBoardDialog('placement-help') }}><Icon name="info" />归位说明</button>
+                <button type="button" disabled={state.loading} aria-label="打开工作台设置" onClick={() => { close(); openBoardDialog('settings') }}><Icon name="settings" />设置</button>
+              </>}</BoardActionsMenu>
+            </div>
+            <div className="dtw-header-action-group">
+              <button type="button" className="dtw-button" disabled={disabled || !state.runtimeReady || !onNewSession} title={workspace ? `在「${workspaces.find(item => item.id === workspace)?.title ?? '所选工作区'}」新建会话` : '沿用当前工作区新建会话；无有效工作区时进入选择页'} onClick={() => { void perform(async () => { await onNewSession?.(workspace || undefined); return true }) }}><Icon name="plus" />新建会话</button>
+              <button type="button" className="dtw-button dtw-button-primary" disabled={disabled || !state.runtimeReady} onClick={() => setModal({ type: 'add', columnId: 'focus' })}><Icon name="plus" />添加已有会话</button>
+            </div>
           </div>
         </div>
         <div className="dtw-toolbar">
           <div className="dtw-search"><Icon name="search" /><label className="dtw-sr-only" htmlFor={searchId}>搜索已关注会话、工作区、备注或运行状态</label><input id={searchId} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索会话、工作区、备注或运行状态…" /></div>
           <select value={workspace} onChange={event => setWorkspace(event.target.value)} aria-label="按工作区筛选已关注会话"><option value="">全部工作区</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select>
           <select value={status} onChange={event => setStatus(event.target.value)} aria-label="按运行状态筛选已关注会话"><option value="">全部运行状态</option>{Object.entries(STATUS_LABELS).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select>
+          {ideas && <button type="button" className="dtw-button dtw-summary-action" onClick={() => { setModal({ type: 'summaries' }); void refreshSummaries() }}>摘要任务{countBadge(pendingSummaryCount)}</button>}
           <button type="button" className="dtw-icon-button dtw-refresh" disabled={busy} onClick={() => { void refresh() }} title="刷新关注与会话目录" aria-label="刷新看板"><Icon name="refresh" /></button>
         </div>
         {selecting && <div className="dtw-bulk-toolbar" role="region" aria-label="批量管理关注">
           <span role="status">已选 {selectedIds.length} 条（最多 {MAX_SELECTION} 条）{selectedIds.some(id => !visibleIds.has(id)) && `，其中 ${selectedIds.filter(id => !visibleIds.has(id)).length} 条当前不可见`}</span>
           <button type="button" className="dtw-button dtw-button-small" disabled={disabled || !selectableIds.length} onClick={() => setSelected(new Set(selectableIds.slice(0, MAX_SELECTION)))}>全选筛选结果{selectableIds.length > MAX_SELECTION ? '（前500条）' : ''}</button>
           <button type="button" className="dtw-button dtw-button-small" disabled={disabled || !selectedIds.length} onClick={() => setSelected(new Set())}>清空选择</button>
+          {(['top', 'bottom', 'pin', 'unpin'] as const).map(action => <button key={action} type="button" className="dtw-button dtw-button-small"
+            disabled={disabled || !state.runtimeReady || !selectedIds.length} onClick={() => void orderCards(action, selectedIds)}>{cardActions[action]}</button>)}
+          {controller.suggestTitle && <button type="button" className="dtw-button dtw-button-small" disabled={disabled || !selectedIds.length || !state.runtimeReady} onClick={() => setModal({ type: 'titles', ids: selectedIds, hidden: selectedIds.filter(id => !visibleIds.has(id)) })}>批量智能重命名</button>}
           <button type="button" className="dtw-button dtw-button-danger dtw-button-small" disabled={disabled || !selectedIds.length} onClick={() => { controller.clearError(); setLocalError(undefined); setModal({ type: 'bulk-unfollow', ids: selectedIds }) }}>取消关注所选</button>
           <button type="button" className="dtw-button dtw-button-small" disabled={disabled || !!openingId || !state.runtimeReady || !selectedIds.length || !controller.archiveSessions} onClick={() => requestArchive(selectedIds)}>归档所选</button>
-          <span className="dtw-bulk-hint">全选包含折叠分组；更改筛选会清空选择。</span>
+          <span className="dtw-bulk-hint">按分类和工作区分别排序，置顶卡片始终在前。全选包含折叠分组；更改筛选会清空选择。</span>
         </div>}
       </header>
       {!state.connected && <div className="dtw-banner dtw-banner-warning" role="status"><Icon name="warning" /><p>与 DSH 的连接已断开。现有关注仍保留，重新连接后可继续整理。</p><button type="button" className="dtw-text-button" disabled={busy} onClick={() => { void refresh() }}>重新连接</button></div>}
       {state.connected && !state.runtimeReady && <div className="dtw-banner" role="status"><Icon name="refresh" /><p>会话目录正在同步，已有关注记录会继续保留。</p></div>}
       {error && <div className="dtw-banner dtw-banner-error" role="alert"><Icon name="warning" /><p>{error}</p><button type="button" className="dtw-icon-button" aria-label="关闭错误提示" onClick={() => { setLocalError(undefined); controller.clearError(); groupOrder?.clearError() }}><Icon name="close" /></button></div>}
       {(filtered || busy) && <div className="dtw-results" role="status"><span>{filtered ? `显示 ${visible.length} / ${homeRows.length} 条关注` : '正在同步保存…'}</span>{filtered && <button type="button" className="dtw-text-button" onClick={() => { setQuery(''); setWorkspace(''); setStatus('') }}>清除筛选</button>}</div>}
-      <section className="dtw-board" aria-label="关注会话分类看板" style={{ gridTemplateColumns: COLUMNS.map(column => collapsedColumns.has(column.id) ? '44px' : 'minmax(0, 1fr)').join(' ') }}>
-        {COLUMNS.map(column => {
+      <section className="dtw-board" aria-label="关注会话分类看板" style={{ gridTemplateColumns: BOARD_COLUMNS.map(column => collapsedColumns.has(column.id) ? '44px' : 'minmax(0, 1fr)').join(' ') }}>
+        {BOARD_COLUMNS.map(column => {
           const columnRows = grouped[column.id]
           const runningRows = column.id === 'waiting' ? columnRows.filter(isRunningMirror) : []
           const paneRows = column.id === 'waiting' ? columnRows.filter(isWaitingPaneRow) : columnRows.filter(row => !row.mirrored)
           const visibleColumnRows = columnRows.filter(row => visibleIds.has(row.entry.sessionId))
           const collapsed = collapsedColumns.has(column.id)
-          const canCollapse = collapsed || collapsedColumns.size < COLUMNS.length - 1
+          const canCollapse = collapsed || collapsedColumns.size < BOARD_COLUMNS.length - 1
           const headingId = `${searchId}-${column.id}`
           const bodyId = `${headingId}-body`
           const renderGroups = (sourceRows: BoardRow[], pane: 'home' | 'running' | 'waiting') => {
@@ -423,6 +476,14 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
             if (!visibleRows.length) return <div className="dtw-empty"><Icon name={filtered ? 'search' : 'plus'} /><strong>{filtered ? '没有符合筛选的会话' : pane === 'running' ? '当前没有运行中的关注' : pane === 'waiting' ? '暂无需要处理的会话' : '暂无关注'}</strong><p>{filtered ? '调整筛选即可重新显示。' : pane === 'running' ? '运行中的关注会同步出现在这里，原卡片仍留在我的关注。' : '点击上方 ＋ 添加，或拖入卡片。'}</p></div>
             return columnGroups.filter(group => group.rows.some(row => visibleIds.has(row.entry.sessionId))).map(group => {
               const matched = group.rows.filter(row => visibleIds.has(row.entry.sessionId))
+              // 按组计算首尾，避免每张卡片都重新遍历整组。筛选隐藏的卡片仍保留位置。
+              const boundaries = new Map<boolean, { first: BoardRow; last: BoardRow }>()
+              for (const item of group.rows) {
+                if (item.mirrored) continue
+                const range = boundaries.get(!!item.entry.pinned)
+                if (range) range.last = item
+                else boundaries.set(!!item.entry.pinned, { first: item, last: item })
+              }
               const key = JSON.stringify([column.id, pane, group.key])
               const folded = collapsedGroups.has(key)
               const groupBodyId = `${bodyId}-${pane}-${encodeURIComponent(group.key)}`
@@ -471,14 +532,21 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
                   {matched.map(row => <SessionCard
                     selecting={selecting} selected={selected.has(row.entry.sessionId)} onSelect={() => toggleSelected(row.entry.sessionId)}
                     draft={noteDrafts[row.entry.sessionId] ?? null} setDraft={draft => setNoteDrafts(previous => { const next = { ...previous }; if (draft) next[row.entry.sessionId] = draft; else delete next[row.entry.sessionId]; return next })}
-                    key={`${pane}-${row.entry.sessionId}`} row={row} columnRows={group.rows} busy={disabled} opening={openingId === row.entry.sessionId} dragging={draggingId === row.entry.sessionId && !row.mirrored}
+                    key={`${pane}-${row.entry.sessionId}`} row={row} range={state.runtimeReady ? boundaries.get(!!row.entry.pinned) : undefined} busy={disabled} opening={openingId === row.entry.sessionId} dragging={draggingId === row.entry.sessionId && !row.mirrored}
                     dropBefore={!row.mirrored && drop?.columnId === column.id && drop.targetSessionId === row.entry.sessionId && drop.edge === 'before'}
                     dropAfter={!row.mirrored && drop?.columnId === column.id && drop.targetSessionId === row.entry.sessionId && drop.edge === 'after'}
                     onOpen={() => { void openSession(row.entry.sessionId) }} onUnfollow={() => { void unfollow(row.entry.sessionId) }}
                     onMove={(columnId, beforeSessionId) => { void move(row.entry.sessionId, columnId, beforeSessionId) }}
+                    onOrder={action => { void orderCards(action, [row.entry.sessionId]) }}
                     onArchive={controller.archiveSessions ? () => requestArchive([row.entry.sessionId]) : undefined}
                     onIdeaArchive={ideas && onViewIdea && controller.archiveSessions ? () => openSummary({ sessionId: row.entry.sessionId, title: row.title.slice(0, 300) }) : undefined}
                     onRename={() => { controller.clearError(); setLocalError(undefined); setModal({ type: 'rename', sessionId: row.entry.sessionId, title: row.title }) }}
+                    onBatchTitle={controller.suggestTitle ? () => { clearDrag(); setSelecting(true); setSelected(new Set([row.entry.sessionId])) } : undefined}
+                    onUndoTitle={history.has(row.entry.sessionId) ? () => undoTitle(row.entry.sessionId) : undefined}
+                    onSuggestTitle={controller.suggestTitle && controller.titleModel ? () => {
+                      controller.clearError(); setLocalError(undefined)
+                      setModal({ type: 'ai-rename', sessionId: row.entry.sessionId, title: row.session?.title ?? row.title })
+                    } : undefined}
                     onNote={(note, expectedVersion) => command({ type: 'note', sessionId: row.entry.sessionId, note, expectedVersion })}
                     onNotice={message => { setNotice(message); setUndo(null) }}
                     onDragStart={event => {
@@ -571,6 +639,17 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       {undo && <button className="dtw-text-button" type="button" disabled={disabled || modal !== null} onClick={() => { void restore() }}><Icon name="undo" />撤销取消关注</button>}
       <button type="button" className="dtw-icon-button" aria-label="关闭操作提示" disabled={modal !== null || busy} onClick={dismissToast}><Icon name="close" /></button>
     </aside>}
+    {modal?.type === 'completed' && <CompletedDrawer rows={completedRows} disabled={disabled} busy={busy} openingId={openingId} error={error}
+      undoTitle={id => history.has(id) ? () => undoTitle(id) : undefined}
+      onClose={closeModal} onOpen={id => { void openSession(id) }} onResume={id => { void move(id, 'focus') }} />}
+    {modal?.type === 'placement-help' && <Dialog title="归位说明" description="按当前进度整理会话，按可复用内容整理随记。" busy={false} onClose={() => setModal(null)}>
+      <dl className="dtw-placement-rules">
+        <div><dt>暂时搁置</dt><dd>当前阶段还没做完，决定先停一停。</dd></div>
+        <div><dt>阶段完成</dt><dd>当前阶段已收尾，以后可能接着做或回顾原会话。</dd></div>
+        <div><dt>随记</dt><dd>想单独留下的点子、初步思路或结论摘要，方便以后查找和继续讨论。</dd></div>
+      </dl>
+      <footer className="dtw-dialog-footer"><button type="button" className="dtw-button dtw-button-primary" onClick={() => setModal(null)}>知道了</button></footer>
+    </Dialog>}
     {modal?.type === 'summaries' && <Dialog title="摘要任务" description="查看后台生成进度、待确认草稿和自动完成结果。" busy={false} onClose={closeModal} className="dtw-dialog-add">
       <div className="dtw-session-options">
         {summaryError && <p role="alert">{summaryError}</p>}
@@ -595,14 +674,20 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       onFinish={async id => acceptSummaries(await ideas.finishSummary(id))}
       onClose={closeModal} onViewIdea={id => { setModal(null); onViewIdea(id) }} />}
     {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={async (ids, columnId) => {
+      const before = new Set(controller.getSnapshot().board.entries.map(e => e.sessionId))
       const success = await command({ type: 'add', sessionIds: ids, columnId })
       if (success) { revealColumn(columnId); ids.forEach(id => revealGroup(columnId, id)); setModal(null); setNotice(`已关注 ${ids.length} 条会话。`); setUndo(null) }
+      if (success && columnId === 'focus' && controller.getSnapshot().board.titleOptions?.focus) {
+        const added = ids.filter(id => !before.has(id))
+        if (added.length) setModal({ type: 'titles', ids: added, trigger: 'focus', hidden: [] })
+      }
       return success
     }} />}
     {modal?.type === 'settings' && <Dialog title="工作台设置" description="设置新会话默认模型、自动纳入、看板显示和聊天背景。" busy={busy} onClose={closeModal} className="dtw-dialog-settings">
       <div className="dtw-settings">
         <DefaultModelSettings selection={state.board.settings.defaultModelSelection} enabled={state.board.settings.lockDefaultModel}
           disabled={disabled} connected={state.connected} loadCatalog={controller.loadModelCatalog} command={command} />
+        {controller.suggestTitle && <TitleSettings value={state.board.titleOptions} disabled={disabled} command={command} />}
         <section>
           <strong>自动纳入</strong>
           <p>开启后，普通会话开始新一轮时加入「我的关注」，包括已有会话续聊。只打开查看不会纳入，也不会回扫历史；关闭时保留已有关注。</p>
@@ -626,7 +711,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
         </section>
         <section>
           <strong>中间列同步展示</strong>
-          <p>开启后，「我的关注」里运行中、等待回应、完成未读会同时出现在中间列，原卡片不离开。关闭后，中间列只保留你手动放入「等我处理」的会话。暂时搁置不参与同步。</p>
+          <p>开启后，「我的关注」里运行中、等待回应、完成未读会同时出现在中间列，原卡片不离开。关闭后，中间列只保留你手动放入「等我处理」的会话。暂时搁置和阶段完成不参与同步。</p>
           <div className="dtw-auto">
             <span className="dtw-auto-title" id={mirrorId}>{state.board.settings.mirrorActivity ? '已开启，活动会话同步出现在中间列' : '已关闭，中间列只显示手动放入的会话'}</span>
             <button type="button" role="switch" className="dtw-switch" aria-label="中间列同步展示活动会话" aria-checked={state.board.settings.mirrorActivity} aria-describedby={mirrorId} disabled={disabled} onClick={() => {
@@ -637,7 +722,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
         </section>
         <section>
           <strong>摘要生成后自动保存并归档</strong>
-          <p>开启后，主动提交的新摘要会在后台保存为点子，并归档原会话，无需逐条确认。可从「摘要任务」查看结果和重试失败的步骤。</p>
+          <p>开启后，主动提交的新摘要会在后台保存为随记，并归档原会话，无需逐条确认。可从「摘要任务」查看结果和重试失败的步骤。</p>
           <div className="dtw-auto">
             <span className="dtw-auto-title">{state.board.settings.autoCompleteSummary ? '已开启' : '已关闭'}</span>
             <button type="button" role="switch" className="dtw-switch" aria-label="摘要生成后自动保存并归档" aria-checked={state.board.settings.autoCompleteSummary} disabled={disabled} onClick={() => {
@@ -657,12 +742,12 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
           <strong>使用帮助</strong>
           <div className="dtw-rules">
             <section><strong>打开原对话</strong><p>点击卡片标题回到 DSH 原会话，继续使用原生输入与所有现有入口。</p></section>
-            <section><strong>整理与排序</strong><p>每列按工作区分组，点击组头可折叠；拖动组头或点击旁边的上、下箭头，可调整该分组在同一分类中的顺序。各列顺序独立保存，筛选隐藏的分组也参与排序；组头不能跨分类移动，不改变任何会话分类或电脑文件。单卡拖拽仍支持组内排序和跨分类移动；拖入其他工作区区域时，卡片仍归入自己的工作区。</p></section>
+            <section><strong>整理与排序</strong><p>点击组头可折叠，拖动组头或使用箭头可调整本列分组顺序。卡片菜单支持固定置顶、取消置顶、顶部、底部及上下移动。置顶区和普通区分别排序，筛选隐藏的卡片也参与排序。多选时按分类和工作区分别移动，保留原有先后顺序。拖拽可在组内调整顺序或跨分类移动，保留置顶状态和所属工作区。工作台排序不改变原生侧栏。</p></section>
             <section><strong>折叠分类</strong><p>分类标题旁的箭头可收起或展开该列，至少保留一个展开分类。向折叠列拖入卡片后会展开，折叠只改变显示布局。</p></section>
             <section><strong>归档会话</strong><p>单条在更多菜单选择归档会话，批量在多选后选择归档所选。确认后调用 DSH 原生归档，不强制停止运行；结果逐条显示，失败项可重试。恢复归档使用 DSH 原生入口。</p></section>
             <section><strong>归档即自动取消关注</strong><p>原会话归档后自动移入已取消关注，已有归档关注也会处理。保留原分类与已保存备注；恢复归档后不会自动重新关注，需手动恢复。未就绪或缺失不视为归档。</p></section>
             <section><strong>取消关注后自动跳过</strong><p>取消关注后可从顶部「已取消关注」查看或恢复，分类、已保存备注与可恢复的顺序会保留。升级前的历史记录仅保留 ID，恢复至我的关注。原会话仍在原工作区，自动纳入会跳过排除项，不会停止、归档或删除原会话。</p></section>
-            <section><strong>中间列</strong><p>上块同步展示「我的关注」里的运行中会话，下块展示手动放入的「等我处理」以及等待回应、完成未读。默认同步开启，原卡片不离开「我的关注」；可在设置中关闭。暂时搁置不参与同步。中间列的同步卡片用于查看，分类和排序仍以「我的关注」原卡片为准。</p></section>
+            <section><strong>中间列</strong><p>上块同步展示「我的关注」里的运行中会话，下块展示手动放入的「等我处理」以及等待回应、完成未读。默认同步开启，原卡片不离开「我的关注」；可在设置中关闭。暂时搁置和阶段完成不参与同步。中间列的同步卡片用于查看，分类和排序仍以「我的关注」原卡片为准。</p></section>
             <section><strong>复制名称和 ID</strong><p>卡片右下角三个点菜单可复制 Session ID，或同时复制名称和 ID，格式与左侧会话列表右键菜单一致。名称为空时只复制 ID。</p></section>
             <section><strong>状态与备注</strong><p>自动展示不修改人工分类、顺序或备注。「完成未读」沿用 DSH 的页面内存提醒，不代表任务验收完成。长备注可展开，编辑入口在卡片的「更多操作」中。</p></section>
           </div>
@@ -692,6 +777,21 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
         }
       })() }}>{busy ? '正在保存…' : `确认取消 ${modal.ids.length} 条关注`}</button></footer>
     </Dialog>}
+    {modal?.type === 'titles' && <TitleBatch controller={controller} ids={modal.ids} trigger={modal.trigger} hidden={modal.hidden} onClose={closeModal} />}
+    {modal?.type === 'undo-title' && <Dialog title="撤销智能重命名" description="仅在当前名称仍与上次保存一致时恢复。" busy={busy} onClose={closeModal}>
+      <div className="dtw-rename-form"><p>{modal.record.applied} → {modal.record.previous}</p>{error && <p role="alert">{error}</p>}</div>
+      <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>取消</button>
+        <button type="button" className="dtw-button dtw-button-primary" disabled={disabled} onClick={async () => {
+          const { sessionId, applied, previous } = modal.record
+          if (await perform(() => controller.renameSession(sessionId, previous, applied, { undo: true }))) { setModal(null); setNotice('已恢复原会话名。') }
+        }}>确认恢复</button></footer>
+    </Dialog>}
+    {modal?.type === 'ai-rename' && <TitleDialog controller={controller} sessionId={modal.sessionId} original={modal.title}
+      busy={busy} disabled={disabled} error={error} onClose={closeModal} onSave={async title => {
+        if (await perform(() => controller.renameSession(modal.sessionId, title, modal.title))) {
+          setModal(null); setNotice('会话名已更新。'); setUndo(null)
+        }
+      }} />}
     {modal?.type === 'rename' && <Dialog title="修改会话名" description="保存后同步更新 DSH 原生会话名称。" busy={busy} onClose={closeModal}>
       <form className="dtw-rename-form" onSubmit={event => {
         event.preventDefault()
@@ -706,8 +806,8 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
         <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>取消</button><button type="submit" className="dtw-button dtw-button-primary" disabled={disabled || !modal.title.trim()}>{busy ? '保存中…' : '保存名称'}</button></footer>
       </form>
     </Dialog>}
-    {modal?.type === 'removed' && <Dialog title="已取消关注" description="查看已移出的会话，按需恢复关注或归档原对话。" busy={busy} onClose={closeModal} className="dtw-dialog-add">
-      <RemovedList state={state} busy={busy} error={error} openingId={openingId} onRestore={restoreRemoved} onOpen={openSession} onRefresh={refresh}
+    {modal?.type === 'removed' && <Dialog title="已取消关注" description={`共 ${state.board.excludedSessionIds.length} 条，可恢复关注或归档原对话。`} busy={busy} onClose={closeModal} className="dtw-dialog-add">
+      <RemovedList onUnarchive={controller.unarchiveSession && (id => controller.unarchiveSession!(id))} state={state} busy={busy} error={error} openingId={openingId} onRestore={restoreRemoved} onOpen={openSession} onRefresh={refresh}
         onArchive={controller.archiveSessions ? (id, title) => showArchive([{ id, title }], true) : undefined} />
       <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>返回看板</button></footer>
     </Dialog>}

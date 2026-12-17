@@ -77,7 +77,8 @@ export function getBoardRows(state: ClientState): BoardRow[] {
       rows.push({ ...home, displayColumnId: 'waiting', mirrored: true })
     }
   }
-  return rows
+  // 置顶只改变原卡片的展示位置，自动同步的状态卡片不参与置顶。
+  return rows.sort((a, b) => Number(!b.mirrored && !!b.entry.pinned) - Number(!a.mirrored && !!a.entry.pinned))
 }
 
 export function isRunningMirror(row: BoardRow): boolean {

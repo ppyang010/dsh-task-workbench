@@ -32,8 +32,8 @@ export class IdeaConversation {
     let entry = this.pending.get(ideaId)
     if (entry?.busy) return
     if (!entry) {
-      if (!idea || idea.trashedAt !== null) throw new Error('点子已不可用，请返回刷新。')
-      if (idea.sessionIds.length >= 20) throw new Error('点子已关联 20 条会话，请先移除一条关联。')
+      if (!idea || idea.trashedAt !== null) throw new Error('随记已不可用，请返回刷新。')
+      if (idea.sessionIds.length >= 20) throw new Error('随记已关联 20 条会话，请先移除一条关联。')
       if (!text.trim()) throw new Error('请输入要发送的消息。')
       entry = { requestId: globalThis.crypto.randomUUID(), workspaceId, text, sent: false, linked: false, busy: false }
       this.pending.set(ideaId, entry)
@@ -88,7 +88,7 @@ export function createIdeaConversation(ctx: RuntimeContext, ideas: IdeasControll
       return { items, current: catalog.items.find(item => sessionId && item.sessionIds.includes(sessionId))?.workspaceId ?? items[0]?.id ?? '' }
     },
     create: async workspaceId => {
-      if (typeof sessions.create !== 'function') throw new Error('当前 DSH 版本不支持从点子新建会话。')
+      if (typeof sessions.create !== 'function') throw new Error('当前 DSH 版本不支持从随记新建会话。')
       const result = await sessions.create(workspaceId ? { workspaceId } : {})
       if (!result.ok) {
         if (result.error.code === 'session/workspace-attach-failed' && result.error.details?.sessionId) {

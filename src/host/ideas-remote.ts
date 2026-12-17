@@ -11,7 +11,7 @@ import { generateSessionIdeaDraft } from './session-idea-draft.ts'
 export class IdeasRemote extends TypertRemoteService {
   constructor(ctx: any, private stores: { ideas: Promise<IdeasStore>; summaries: Promise<SummaryTasks>; watch: Promise<WatchStore | undefined> }) { super(ctx, IDEAS_RPC) }
   @Remote('read')
-  async read() { return this.respond(async () => (await this.stores.ideas).snapshot()) }
+  async read() { return this.respond(async () => (await this.stores.ideas).readLatest()) }
   @Remote('mutate')
   async mutate(request: unknown) { return this.respond(async () => (await this.stores.ideas).command(request)) }
   @Remote('summaryTasks')
@@ -45,7 +45,8 @@ export class IdeasRemote extends TypertRemoteService {
     const task = state.tasks.find(entry => entry.ideaId === ideaId && entry.status === 'ready')
     if (!task) return state
     const registry = this.ctx.get('workspaceRegistry')
-    const saved = (await this.stores.ideas).snapshot().ideas.find(idea => idea.id === task.ideaId && idea.sessionIds.includes(task.sessionId) && idea.trashedAt === null)
+    const ideas = await this.stores.ideas
+    const saved = (await ideas.readLatest()).ideas.find(idea => idea.id === task.ideaId && idea.sessionIds.includes(task.sessionId) && idea.trashedAt === null)
     if (!saved || !registry?.archivedSessionIds.includes(task.sessionId)) return state
     return tasks.remove(task.ideaId)
   }) }
@@ -58,8 +59,8 @@ export class IdeasRemote extends TypertRemoteService {
     try { return { ok: true, value: await operation() } }
     catch (error) {
       if (error instanceof WorkbenchError) return { ok: false, error: { code: error.code, message: error.message } }
-      this.ctx.logger?.warn('点子数据暂不可用，请检查独立存储')
-      return { ok: false, error: { code: 'unavailable', message: '点子数据暂不可用，已保留原记录，请稍后重试' } }
+      this.ctx.logger?.warn('随记数据暂不可用，请检查独立存储')
+      return { ok: false, error: { code: 'unavailable', message: '随记数据暂不可用，已保留原记录，请稍后重试' } }
     }
   }
 }

@@ -2,7 +2,7 @@ import { IDEAS_RPC, ideasStateSchema, initialIdeasState, type IdeaCommand, type 
 import type { RemoteFace } from './controller.ts'
 import { summaryStateSchema, type SummaryState, type SummaryTarget } from '../shared/summary-tasks.ts'
 
-/** 和关注控制器独立：点子读取失败不影响原看板。 */
+/** 和关注控制器独立：随记读取失败不影响原看板。 */
 export class IdeasController implements IdeasControllerFace {
   private state: IdeasClientState = { data: initialIdeasState(), loaded: false, loading: true, saving: false }
   private listeners = new Set<() => void>()
@@ -30,11 +30,11 @@ export class IdeasController implements IdeasControllerFace {
     const abort = new AbortController(); const timer = setTimeout(() => abort.abort(), 12000); this.pending.add(abort)
     try {
       const transport = await this.rpc.call('/api', `${IDEAS_RPC}/${method}`, { args: payload }, abort.signal)
-      if (!transport?.ok) throw new Error('无法连接点子服务，请检查宿主是否已启用')
-      if (!transport.value?.ok) throw new Error(transport.value?.error?.message || '点子数据未保存，请稍后重试')
+      if (!transport?.ok) throw new Error('无法连接随记服务，请检查宿主是否已启用')
+      if (!transport.value?.ok) throw new Error(transport.value?.error?.message || '随记数据未保存，请稍后重试')
       return ideasStateSchema.parse(transport.value.value)
     } catch (error) {
-      if (abort.signal.aborted) throw new Error('点子请求超时，请刷新确认结果后重试')
+      if (abort.signal.aborted) throw new Error('随记请求超时，请刷新确认结果后重试')
       throw error
     } finally { clearTimeout(timer); this.pending.delete(abort) }
   }
@@ -47,7 +47,7 @@ export class IdeasController implements IdeasControllerFace {
     if (this.inflight) return this.inflight
     this.inflight = (async () => {
       try { this.accept(await this.request('read', {})) }
-      catch (error) { this.patch({ loading: false, error: error instanceof Error ? error.message : '点子数据同步失败' }) }
+      catch (error) { this.patch({ loading: false, error: error instanceof Error ? error.message : '随记数据同步失败' }) }
     })().finally(() => { this.inflight = undefined })
     return this.inflight
   }
@@ -70,7 +70,7 @@ export class IdeasController implements IdeasControllerFace {
     this.patch({ saving: true, error: undefined })
     try { this.accept(await this.request('mutate', { request: command })); return true }
     catch (error) {
-      const message = error instanceof Error ? error.message : '点子操作未保存'
+      const message = error instanceof Error ? error.message : '随记操作未保存'
       await this.refresh(); this.patch({ error: message }); return false
     } finally { this.patch({ saving: false }) }
   }

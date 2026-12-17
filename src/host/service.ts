@@ -8,7 +8,7 @@ export interface HostServices {
     listSessions(signal?: AbortSignal): Promise<Array<{ header: SessionHeader; formatStatus?: string }>>
     readTitle?(id: string): Promise<{ title: string; source: { kind: string } } | undefined>
   }
-  workspaceRegistry: { archivedSessionIds: readonly string[] }
+  workspaceRegistry: { archivedSessionIds: readonly string[]; list?(): readonly { id: string; sessionIds: readonly string[] }[] }
   validateDefaultModel?(selection: ModelSelection): Promise<void>
 }
 export function isChildSession(header: SessionHeader): boolean {
@@ -18,6 +18,14 @@ export function isChildSession(header: SessionHeader): boolean {
 export class WorkbenchService {
   constructor(private store: WatchStore, private services: HostServices) {}
   read(): BoardState { return this.store.snapshot() }
+  async allowDirectTitle(id: string, original: string, trigger: 'focus' | 'completed') {
+    const title = await this.services.sessionQuery.readTitle?.(id)
+    const board = this.read()
+    return !!(board.titleOptions?.direct && board.titleOptions[trigger] &&
+      board.entries.some(e => e.sessionId === id && e.columnId === trigger && e.source !== 'sidechat') &&
+      !this.services.workspaceRegistry.archivedSessionIds.includes(id) && title?.title === original &&
+      (title.source?.kind === 'fallback' || title.source?.kind === 'provider'))
+  }
   async reconcileArchived(): Promise<void> {
     await this.store.reconcileArchived(() => this.services.workspaceRegistry.archivedSessionIds)
   }
@@ -26,6 +34,15 @@ export class WorkbenchService {
     if (!result.success) throw new WorkbenchError('invalid_input', '操作参数无效，请刷新后重试')
     await this.reconcileArchived()
     const request = result.data
+    if (request.type === 'orderCards') {
+      const owners = new Map<string, string>()
+      for (const ws of this.services.workspaceRegistry.list?.() ?? []) {
+        for (const id of ws.sessionIds) if (!owners.has(id)) owners.set(id, ws.id)
+      }
+      if (request.members.some(m => owners.has(m.sessionId) && owners.get(m.sessionId) !== m.workspaceId)) {
+        throw new WorkbenchError('position_conflict', '会话所属工作区已变化，请刷新后重试')
+      }
+    }
     if (request.type === 'defaultModelLock' || request.type === 'defaultModelSelection') {
       return this.store.configureDefaultModel(request, async selection => {
         if (!this.services.validateDefaultModel) throw new WorkbenchError('unavailable', '当前 DSH 未提供默认模型锁定所需的服务')

@@ -14,7 +14,7 @@ export async function completeSummary(task: Extract<SummaryTask, { status: 'comp
       title: task.draft.title, content: task.draft.content, kind: 'spark', tags: [], folderIds: [], sessionIds: [task.sessionId],
     } }, signal)
   } catch {
-    throw new WorkbenchError('summary_save_failed', '点子保存失败，草稿已保留。打开草稿可重试保存。')
+    throw new WorkbenchError('summary_save_failed', '随记保存失败，草稿已保留。打开草稿可重试保存。')
   }
   signal.throwIfAborted()
   if (registry.archivedSessionIds.includes(task.sessionId)) return
@@ -22,9 +22,9 @@ export async function completeSummary(task: Extract<SummaryTask, { status: 'comp
     if (!registry.archiveSession) throw new Error('归档服务不可用')
     await registry.archiveSession(task.sessionId, { stopActivity: false })
   } catch {
-    // 原生服务拒绝归档仍有活动的会话，保留点子供单独重试。
+    // 原生服务拒绝归档仍有活动的会话，保留随记供单独重试。
     if (!registry.archivedSessionIds.includes(task.sessionId)) {
-      throw new WorkbenchError('summary_archive_failed', '点子已保存，原会话归档未完成。打开任务可单独重试归档。')
+      throw new WorkbenchError('summary_archive_failed', '随记已保存，原会话归档未完成。打开任务可单独重试归档。')
     }
   }
 }

@@ -12,7 +12,7 @@ import { installChatBackground } from './chat-background.ts'
 import styles from './ui/styles.css'
 
 export const name = 'ppyang010-task-workbench/client'
-export const inject = ['slots', 'connection', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'layout']
+export const inject = ['slots', 'connection', 'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'layout']
 export function apply(ctx: any): void {
   try {
     const controller = new BoardController(ctx.get('connection').rpc, createRuntime(ctx))

@@ -18,7 +18,7 @@ test('会话工具只保存明确传入内容，关联真实执行会话并保�
   const f = fixture()
   const result = await f.execute({ ...input, kind: 'plugin', tags: ['DSH', '体验'] })
   const idea = f.store.snapshot().ideas[0]
-  assert.match(result, /已保存到「我的任务工作台 → 点子」/); assert.match(result, /已关联当前会话/)
+  assert.match(result, /已保存到「我的任务工作台 → 随记」/); assert.match(result, /已关联当前会话/)
   assert.equal(idea.title, input.title); assert.equal(idea.content, input.content)
   assert.deepEqual(idea.sessionIds, ['session-real']); assert.deepEqual(idea.folderIds, [])
   assert.equal(idea.kind, 'plugin'); assert.deepEqual(idea.tags, ['DSH', '体验'])

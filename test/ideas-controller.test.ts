@@ -20,7 +20,7 @@ function fixture() {
   } }
   return { rpc, store, requests, setFail: (value: boolean) => { deny = value } }
 }
-const value = { title: '测试点子', content: '正文', kind: 'spark' as const, tags: ['笔记'], folderIds: [], sessionIds: [] }
+const value = { title: '测试点子', content: '正文', kind: 'spark' as const, tags: ['随记'], folderIds: [], sessionIds: [] }
 
 test('点子读写使用独立认证 RPC 信封，并在成功后同步状态', async () => {
   const f = fixture(); const c = new IdeasController(f.rpc); const id = randomUUID()
@@ -48,6 +48,6 @@ test('保存失败和跨窗口版本冲突均保留服务端记录并显示错�
 
 test('网络失败返回明确错误，不假装成功或覆盖现有状态', async () => {
   const c = new IdeasController({ call: async () => ({ ok: false }) })
-  try { await c.refresh(); assert.match(c.getSnapshot().error ?? '', /无法连接点子服务/); assert.equal(c.getSnapshot().loading, false); assert.equal(c.getSnapshot().loaded, false); assert.equal(await c.command({ type: 'createIdea', id: randomUUID(), value }), false) }
+  try { await c.refresh(); assert.match(c.getSnapshot().error ?? '', /无法连接随记服务/); assert.equal(c.getSnapshot().loading, false); assert.equal(c.getSnapshot().loaded, false); assert.equal(await c.command({ type: 'createIdea', id: randomUUID(), value }), false) }
   finally { c.dispose() }
 })

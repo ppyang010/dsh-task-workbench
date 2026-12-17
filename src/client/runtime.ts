@@ -18,6 +18,7 @@ export interface RuntimeFace {
   refresh(): Promise<void>
   open(sessionId: string): Promise<void>
   rename(sessionId: string, title: string): Promise<void>
+  unarchive?(sessionId: string): Promise<void>
   archive?(sessionId: string): Promise<void>
 }
 const pendingLabels: Record<string, string> = { approval: '等待审批', 'plan-review': '等待方案确认', question: '等待回答' }
@@ -82,6 +83,11 @@ export function createRuntime(ctx: RuntimeContext): RuntimeFace {
     },
     refresh: async () => { await sessions.refresh() },
     open: async id => { await navigation.openSession(id) },
+    unarchive: async id => {
+      const native = ctx.get('workspaces')
+      if (typeof native?.unarchiveSession !== 'function') throw new Error('当前 DSH 版本不支持取消归档')
+      await native.unarchiveSession(id)
+    },
     archive: async id => {
       // 原生监听器仍会对当前会话执行 clearMain；仅补偿它清除工作台面板的副作用。
       const native = ctx.get('workspaces')

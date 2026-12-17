@@ -27,13 +27,13 @@ export function IdeaEditor({ initial, folders, sessions, busy, disabled, error, 
     setLocalError(''); void onSave(parsed.data)
   }}>
     <div className="dtw-idea-fields">
-      <label>标题 <input data-dtw-initial-focus aria-label="点子标题" value={draft.title} maxLength={200} required disabled={disabled} onChange={event => setDraft({ ...draft, title: event.target.value })} placeholder="一句话记下这个点子" /></label>
-      <label>类型 <select aria-label="点子类型" value={draft.kind} disabled={disabled} onChange={event => setDraft({ ...draft, kind: event.target.value as IdeaValues['kind'] })}>{IDEA_KINDS.map(kind => <option key={kind.id} value={kind.id}>{kind.label}</option>)}</select></label>
-      <label>标签 <input aria-label="点子标签" value={tagsText} disabled={disabled} onChange={event => setTagsText(event.target.value)} placeholder="用逗号分隔，例如 AI, 产品" /></label>
-      <label>内容 <textarea aria-label="点子内容" value={draft.content} maxLength={40000} rows={8} disabled={disabled} onChange={event => setDraft({ ...draft, content: event.target.value })} placeholder="记录细节；支持保存 Markdown 文本" /></label>
+      <label>标题 <input data-dtw-initial-focus aria-label="随记标题" value={draft.title} maxLength={200} required disabled={disabled} onChange={event => setDraft({ ...draft, title: event.target.value })} placeholder="一句话记下这条随记" /></label>
+      <label>类型 <select aria-label="随记类型" value={draft.kind} disabled={disabled} onChange={event => setDraft({ ...draft, kind: event.target.value as IdeaValues['kind'] })}>{IDEA_KINDS.map(kind => <option key={kind.id} value={kind.id}>{kind.label}</option>)}</select></label>
+      <label>标签 <input aria-label="随记标签" value={tagsText} disabled={disabled} onChange={event => setTagsText(event.target.value)} placeholder="用逗号分隔，例如 AI, 产品" /></label>
+      <label>内容 <textarea aria-label="随记内容" value={draft.content} maxLength={40000} rows={8} disabled={disabled} onChange={event => setDraft({ ...draft, content: event.target.value })} placeholder="记录细节；支持保存 Markdown 文本" /></label>
       <fieldset><legend>归入文件夹 <span>可多选，最多 50 个</span></legend>
         {draft.folderIds.filter(id => !folders.some(folder => folder.id === id)).map(id => <p key={id} className="dtw-idea-error">关联的文件夹已删除。<button type="button" className="dtw-text-button" onClick={() => toggleFolder(id)}>从当前草稿移除</button></p>)}
-        {folders.length ? <div className="dtw-idea-choices">{folders.map(folder => <label key={folder.id}><input type="checkbox" checked={draft.folderIds.includes(folder.id)} disabled={disabled || (!draft.folderIds.includes(folder.id) && draft.folderIds.length >= 50)} onChange={() => toggleFolder(folder.id)} />{folder.title}</label>)}</div> : <p>还没有文件夹，可先保存点子，稍后创建并归类。</p>}
+        {folders.length ? <div className="dtw-idea-choices">{folders.map(folder => <label key={folder.id}><input type="checkbox" checked={draft.folderIds.includes(folder.id)} disabled={disabled || (!draft.folderIds.includes(folder.id) && draft.folderIds.length >= 50)} onChange={() => toggleFolder(folder.id)} />{folder.title}</label>)}</div> : <p>还没有文件夹，可先保存随记，稍后创建并归类。</p>}
       </fieldset>
       <fieldset><legend>关联已有会话 <span>仅保存会话 ID，不读取或发送聊天内容；最多 20 个</span></legend>
         {draft.sessionIds.length > 0 && <ul className="dtw-idea-linked-edit">{draft.sessionIds.map(id => {
@@ -47,9 +47,9 @@ export function IdeaEditor({ initial, folders, sessions, busy, disabled, error, 
         <p>仅列出可打开的普通会话；已关联会话不可用时保留记录。搜索结果最多显示前 80 条。</p>
       </fieldset>
       {(localError || error) && <p className="dtw-idea-error" role="alert">{localError || error}</p>}
-      {latest && onRebase && <div className="dtw-inline-warning"><p>其他窗口已更新此点子。请先核对最新内容；保留当前草稿继续保存会覆盖对应字段。</p><details><summary>查看最新保存内容</summary><p>标题：{latest.title}</p><p>类型：{kindName(latest.kind)}；标签：{latest.tags.join('、') || '无'}</p><p className="dtw-idea-prose">{latest.content || '暂无内容'}</p></details><button type="button" className="dtw-text-button" disabled={disabled} onClick={onRebase}>保留草稿，使用最新版本</button></div>}
+      {latest && onRebase && <div className="dtw-inline-warning"><p>其他窗口已更新此随记。请先核对最新内容；保留当前草稿继续保存会覆盖对应字段。</p><details><summary>查看最新保存内容</summary><p>标题：{latest.title}</p><p>类型：{kindName(latest.kind)}；标签：{latest.tags.join('、') || '无'}</p><p className="dtw-idea-prose">{latest.content || '暂无内容'}</p></details><button type="button" className="dtw-text-button" disabled={disabled} onClick={onRebase}>保留草稿，使用最新版本</button></div>}
     </div>
-    <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="dtw-button dtw-button-primary" disabled={disabled || !draft.title.trim()}>{busy ? '保存中…' : '保存点子'}</button></footer>
+    <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="dtw-button dtw-button-primary" disabled={disabled || !draft.title.trim()}>{busy ? '保存中…' : '保存随记'}</button></footer>
   </form>
 }
 

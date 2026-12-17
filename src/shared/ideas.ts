@@ -10,11 +10,11 @@ export const sessionIdeaDraftSchema = z.object({
 }).strict()
 export type SessionIdeaDraft = z.infer<typeof sessionIdeaDraftSchema>
 export const IDEA_KINDS = [
-  { id: 'project', label: '项目点子' },
-  { id: 'skill', label: '技能点子' },
-  { id: 'plugin', label: '插件点子' },
-  { id: 'spark', label: '突发奇想' },
-  { id: 'random', label: '其他点子' },
+  { id: 'project', label: '项目随记' },
+  { id: 'skill', label: '技能随记' },
+  { id: 'plugin', label: '插件随记' },
+  { id: 'spark', label: '点子' },
+  { id: 'random', label: '其他随记' },
 ] as const
 export const ideaKindSchema = z.enum(['project', 'skill', 'plugin', 'spark', 'random'])
 const idSchema = z.uuid()

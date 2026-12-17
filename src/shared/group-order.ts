@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { columnSchema, type ColumnId } from './model.ts'
+import { boardColumnSchema } from './model.ts'
 
 export const GROUP_ORDER_DOMAIN = 'ppyang010_task_workbench_group_order'
 export const GROUP_ORDER_RPC = 'ppyangTaskWorkbenchGroupOrder'
@@ -12,7 +12,7 @@ export const groupOrderStateSchema = z.object({
 export type GroupOrderState = z.infer<typeof groupOrderStateSchema>
 export const initialGroupOrder = (): GroupOrderState => ({ schemaVersion: 1, revision: 0, columns: { focus: [], waiting: [], later: [] } })
 export const groupOrderCommandSchema = z.object({
-  columnId: columnSchema, workspaceIds: idsSchema.refine(ids => ids.length > 0), sourceId: workspaceIdSchema,
+  columnId: boardColumnSchema, workspaceIds: idsSchema.refine(ids => ids.length > 0), sourceId: workspaceIdSchema,
   beforeId: workspaceIdSchema.optional(), expectedOrderRevision: z.number().int().nonnegative(), expectedBoardRevision: z.number().int().nonnegative(),
 }).strict().superRefine((command, ctx) => {
   if (!command.workspaceIds.includes(command.sourceId)) ctx.addIssue({ code: 'custom', message: '源分组不在当前列表中' })
@@ -28,7 +28,7 @@ export interface GroupOrderControllerFace {
   clearError(): void
 }
 export interface GroupDragSnapshot {
-  columnId: ColumnId
+  columnId: GroupOrderCommand['columnId']
   sourceId: string
   workspaceIds: string[]
   expectedOrderRevision: number

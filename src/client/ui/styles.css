@@ -125,8 +125,27 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-heading-group { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .dtw-root .dtw-heading-group h1 { flex: 0 0 auto; font-size: 18px; font-weight: 650; line-height: 1.45; letter-spacing: -.4px; }
 .dtw-root .dtw-heading-group h1 > span { color: var(--dtw-accent); opacity: .45; }
-.dtw-root .dtw-header-actions { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; }
-.dtw-root .dtw-header-actions > .dtw-button { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.dtw-root .dtw-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 15px; flex: 0 0 auto; max-width: 100%; }
+.dtw-root .dtw-header-action-group { display: flex; align-items: center; gap: 8px; }
+.dtw-root .dtw-header-action-group .dtw-button { min-height: 30px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+.dtw-root .dtw-action-count { padding: 0 5px; min-width: 17px; border-radius: 8px; background: var(--dtw-accent-soft); color: var(--dtw-accent); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
+.dtw-root .dtw-board-more { position: relative; }
+.dtw-root .dtw-board-more > summary { justify-content: center; min-width: 34px; list-style: none; cursor: pointer; }
+.dtw-root .dtw-board-more > summary::-webkit-details-marker { display: none; }
+.dtw-root .dtw-board-more[open] > summary { background: var(--dtw-accent-soft); color: var(--dtw-accent); }
+.dtw-root .dtw-header:has(.dtw-board-more[open]) { position: relative; z-index: 30; }
+.dtw-root .dtw-board-more-panel { position: absolute; top: calc(100% + 7px); right: 0; z-index: 1; width: 174px; display: grid; gap: 2px; padding: 5px; background: var(--dtw-surface); border: 1px solid var(--dtw-line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 15%); }
+.dtw-root .dtw-board-more:not([open]) .dtw-board-more-panel { display: none; }
+.dtw-root .dtw-board-more-panel button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; min-height: 30px; border: 0; border-radius: 4px; background: transparent; font-size: 12px; text-align: left; white-space: nowrap; }
+.dtw-root .dtw-board-more-panel button:not(:disabled):hover { background: var(--dtw-soft); }
+.dtw-root .dtw-board-more-panel button .dtw-icon { width: 14px; height: 14px; color: var(--dtw-muted); }
+.dtw-root .dtw-board-more-panel .dtw-narrow-action { display: none; }
+@container dtw-panel (width < 600px) {
+  .dtw-root .dtw-header-actions { gap: 7px 12px; }
+  .dtw-root .dtw-header-action-group .dtw-wide-action { display: none; }
+  .dtw-root .dtw-board-more-panel .dtw-narrow-action { display: flex; }
+  .dtw-root .dtw-board-more-panel { left: 0; right: auto; }
+}
 .dtw-root .dtw-auto { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .dtw-root .dtw-auto-title { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; }
 .dtw-root.dtw-compact .dtw-auto p { display: none; }
@@ -136,9 +155,6 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-switch span { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--dtw-muted); transition: transform .15s; }
 .dtw-root .dtw-switch[aria-checked="true"] { background: var(--dtw-accent); border-color: var(--dtw-accent); }
 .dtw-root .dtw-switch[aria-checked="true"] span { transform: translateX(12px); background: var(--dtw-surface); }
-.dtw-root .dtw-connection { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dtw-muted); white-space: nowrap; }
-.dtw-root .dtw-connection i { width: 5px; height: 5px; border-radius: 50%; background: var(--dtw-muted); }
-.dtw-root .dtw-connected i { background: var(--dtw-accent); }
 .dtw-root .dtw-help { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; min-height: 28px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dtw-muted); font-size: 12px; }
 .dtw-root .dtw-help:not(:disabled):hover { background: var(--dtw-soft); color: var(--dtw-text); }
 .dtw-root .dtw-stats { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--dtw-muted); font-size: 11px; }
@@ -171,6 +187,7 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-search input::placeholder { color: var(--dtw-muted); opacity: .85; }
 .dtw-root .dtw-search:focus-within { border-color: var(--dtw-accent); }
 .dtw-root .dtw-search input:focus-visible { outline-offset: 1px; }
+.dtw-root .dtw-summary-action { flex: 0 0 auto; min-height: 32px; padding: 4px 9px; font-size: 12px; white-space: nowrap; }
 .dtw-root .dtw-refresh { border: 1px solid var(--dtw-line); background: var(--dtw-surface); height: 32px; width: 32px; }
 .dtw-root .dtw-results { display: flex; align-items: center; gap: 8px; color: var(--dtw-muted); font-size: 11px; padding-top: 6px; }
 .dtw-root .dtw-save-state { margin-left: auto; color: var(--dtw-accent); white-space: nowrap; }
@@ -254,6 +271,11 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-settings .dtw-rules { padding: 0; }
 .dtw-root .dtw-settings .dtw-rules section:first-child { border-top: 0; padding-top: 8px; }
 .dtw-root .dtw-rename-form { padding: 16px; }
+.dtw-root .dtw-title-list { overflow: auto; padding: 0 22px 16px; font-size: 13px; overflow-wrap: anywhere; }
+.dtw-root .dtw-title-list section { padding: 12px 0; border-top: 1px solid var(--dtw-line); }
+.dtw-root .dtw-title-list section div, .dtw-root .dtw-title-settings label { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
+.dtw-root .dtw-title-list input[type=text] { min-width: 0; flex: 1; padding: 8px; background: var(--dtw-soft); color: var(--dtw-text); border: 1px solid var(--dtw-line); border-radius: 7px; font: inherit; }
+.dtw-root .dtw-title-list small { color: var(--dtw-muted); }
 .dtw-root .dtw-rename-form label { display: grid; gap: 8px; font-size: 13px; }
 .dtw-root .dtw-rename-form input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--dtw-line); border-radius: 7px; color: var(--dtw-text); background: var(--dtw-surface); font: inherit; }
 
@@ -303,7 +325,6 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-note-expand:not(:disabled):hover { background: var(--dtw-soft); color: var(--dtw-accent); }
 .dtw-root .dtw-card-updated { min-width: 0; color: var(--dtw-muted); font-size: 11px; overflow-wrap: anywhere; }
 .dtw-root .dtw-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 3px; min-height: 24px; }
-.dtw-root .dtw-move-select { min-height: 24px; height: 24px; padding: 1px 20px 1px 6px; border: 1px solid transparent; background: var(--dtw-soft); font-size: 11px; line-height: 1.4; max-width: calc(100% - 32px); border-radius: 5px; }
 .dtw-root .dtw-card-menu { position: relative; flex: 0 0 auto; height: 24px; }
 .dtw-root .dtw-card-open { margin-left: auto; flex: 0 0 auto; min-height: 26px; padding: 2px 7px; font-size: 11px; color: var(--dtw-accent); border-color: var(--dtw-line); }
 .dtw-root .dtw-card-open .dtw-icon { width: 13px; height: 13px; }
@@ -315,10 +336,20 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-card-menu-panel { position: absolute; z-index: 100; top: calc(100% + 4px); right: 0; display: grid; gap: 2px; width: 208px; max-width: calc(100vw - 32px); padding: 5px; background: var(--dtw-surface); border: 1px solid var(--dtw-line); border-radius: 7px; box-shadow: 0 7px 26px rgb(0 0 0 / 15%); }
 .dtw-root .dtw-card-menu:not([open]) .dtw-card-menu-panel { display: none; }
 .dtw-root .dtw-card-menu[data-placement="above"] .dtw-card-menu-panel, .dtw-root .dtw-card-menu-panel[data-placement="above"] { top: auto; bottom: calc(100% + 4px); }
-.dtw-root .dtw-menu-move { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
-.dtw-root .dtw-menu-move .dtw-move-select { flex: 1; min-width: 0; min-height: 28px; height: 28px; }
-.dtw-root .dtw-card-menu-panel .dtw-menu-move button { width: auto; min-height: 28px; padding: 2px 6px; border: 1px solid var(--dtw-line); color: var(--dtw-accent); }
-.dtw-root .dtw-menu-source { padding: 3px 8px; color: var(--dtw-muted); font-size: 11px; }
+.dtw-root .dtw-menu-move { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 2px 2px 6px; border-bottom: 1px solid var(--dtw-line); }
+.dtw-root .dtw-menu-move > span { grid-column: 1 / -1; color: var(--dtw-muted); font-size: 11px; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-move button { justify-content: center; min-height: 28px; padding: 2px; border: 1px solid var(--dtw-line); color: var(--dtw-accent); }
+.dtw-root .dtw-card-menu-panel { overflow-y: auto; }
+.dtw-root .dtw-menu-order { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; }
+.dtw-root .dtw-menu-order > span { grid-column: span 2; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-order .dtw-pin-action { grid-column: span 2; min-height: 25px; background: var(--dtw-soft); }
+.dtw-root .dtw-pin-label { color: var(--dtw-accent); background: var(--dtw-soft); border: 1px solid var(--dtw-line); padding: 1px 4px; border-radius: 4px; white-space: nowrap; font-size: 11px; }
+.dtw-root .dtw-menu-copy { display: grid; grid-template-columns: auto 1fr; gap: 5px; }
+.dtw-root .dtw-menu-copy > button + button { position: relative; }
+.dtw-root .dtw-menu-copy > button + button::before { content: ''; position: absolute; inset-inline-start: -3px; top: 50%; transform: translateY(-50%); width: 1px; height: 14px; background: var(--dtw-line); pointer-events: none; }
+.dtw-root .dtw-card-extra > summary { padding: 6px 8px; cursor: pointer; font-size: 12px; color: var(--dtw-muted); }
+.dtw-root .dtw-card-extra > summary:hover { background: var(--dtw-soft); }
+.dtw-root .dtw-card-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; min-width: 0; }
 .dtw-root .dtw-card-head .dtw-status { max-width: 45%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .dtw-root .dtw-card-menu-panel button { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; font-size: 12px; text-align: left; white-space: nowrap; }
 .dtw-root .dtw-card-menu-panel button:not(:disabled):hover { background: var(--dtw-soft); }
@@ -419,7 +450,7 @@ body[data-ds-dark-theme] .dtw-root,
 @container dtw-panel (width < 1020px) {
   .dtw-root .dtw-heading-group { flex-wrap: wrap; gap: 3px 12px; }
   .dtw-root .dtw-stats { gap: 8px; }
-  .dtw-root .dtw-header-actions { gap: 7px; }
+  .dtw-root .dtw-header-action-group { gap: 7px; }
 }
 @container dtw-panel (width < 740px) {
   .dtw-root .dtw-topbar { flex-wrap: wrap; gap: 8px; }
@@ -463,7 +494,6 @@ body[data-ds-dark-theme] .dtw-root,
   .dtw-root .dtw-heading-group { align-items: flex-start; }
   .dtw-root .dtw-stats { flex-basis: 100%; }
   .dtw-root .dtw-header-actions { flex-wrap: wrap; justify-content: flex-start; }
-  .dtw-root .dtw-header-actions > .dtw-button { margin-left: auto; }
   .dtw-root .dtw-stats .dtw-stat-divider { display: none; }
 }
 @media (max-width: 400px) {
@@ -574,3 +604,17 @@ body[data-ds-dark-theme] .dtw-root,
 @media (prefers-reduced-motion: reduce) {
   .dtw-root *, .dtw-root *::before, .dtw-root *::after { transition-duration: 0s !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+.dtw-root .dtw-placement-rules { margin: 0; padding: 0 24px 16px; display: grid; gap: 14px; overflow: auto; }
+.dtw-root .dtw-placement-rules dt { font-weight: 650; }
+.dtw-root .dtw-placement-rules dd { margin: 3px 0 0; color: var(--dtw-muted); }
+.dtw-root .dtw-drawer-overlay { padding: 0; justify-content: flex-end; align-items: stretch; backdrop-filter: none; }
+.dtw-root .dtw-drawer-overlay .dtw-dialog { width: min(100%, 480px); max-height: none; border-radius: 12px 0 0 12px; }
+.dtw-root .dtw-completed-body { min-height: 0; overflow: auto; padding: 0 20px 20px; }
+.dtw-root .dtw-completed-body input { display: block; width: 100%; margin: 6px 0 14px; padding: 7px 9px; }
+.dtw-root .dtw-completed-group { margin-top: 16px; }
+.dtw-root .dtw-completed-group h3 { font-size: 13px; margin-bottom: 8px; }
+.dtw-root .dtw-completed-group h3 span { font-weight: 400; color: var(--dtw-muted); }
+.dtw-root .dtw-completed-card { padding: 12px; margin-bottom: 8px; border: 1px solid var(--dtw-line); border-radius: 8px; overflow-wrap: anywhere; }
+.dtw-root .dtw-completed-note { margin: 8px 0; white-space: pre-wrap; }
+.dtw-root .dtw-completed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

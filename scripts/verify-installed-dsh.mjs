@@ -106,7 +106,7 @@ async function open(withTools = true) {
   const invalidGroupEnvelope = await ctx.get('typertGateway').invokeRpc('ppyangTaskWorkbenchGroupOrder/read', {}, new AbortController().signal, peer)
   assert.equal(invalidGroupEnvelope.ok, false, '分组排序 RPC 同样要求 args 信封')
   const invalidIdeaEnvelope = await ctx.get('typertGateway').invokeRpc('ppyangTaskWorkbenchIdeas/read', {}, new AbortController().signal, peer)
-  assert.equal(invalidIdeaEnvelope.ok, false, '点子 RPC 同样要求 args 信封')
+  assert.equal(invalidIdeaEnvelope.ok, false, '随记 RPC 同样要求 args 信封')
   const invalidEnvelope = await ctx.get('typertGateway').invokeRpc('ppyangTaskWorkbench/read', {}, new AbortController().signal, peer)
   assert.equal(invalidEnvelope.ok, false, '真实 RPC 必须拒绝缺少 args 的 payload')
   const initial = await call('read')
@@ -148,7 +148,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 10))
     }
     assert.equal(settled?.status, activity === 'idle' ? 'completed' : 'ready')
-    if (activity === 'active') assert.match(settled.completionError, /点子已保存/)
+    if (activity === 'active') assert.match(settled.completionError, /随记已保存/)
     assert.deepEqual(current.archiveCalls.at(-1), { id: target.sessionId, options: { stopActivity: false } })
     const saved = (await current.callIdea('read')).value.ideas.filter(idea => idea.id === ideaId)
     assert.equal(saved.length, 1)
@@ -218,13 +218,13 @@ try {
   assert.equal(result.ok, true)
   assert.equal(result.value.removedEntries.find(item => item.entry.sessionId === saved.sessionId).entry.note, '真实存储重开后的取消快照验证')
   const capture = current.ctx.get('tools').schemas().find(tool => tool.name === 'task_workbench_save_idea')
-  assert.ok(capture, 'AI 会话点子工具应在真实注册表中可见')
+  assert.ok(capture, 'AI 会话随记工具应在真实注册表中可见')
   const assembly = await current.ctx.get('systemPrompt').assemble()
   assert.ok(assembly.sections.some(section => section.name === 'plugin:task-workbench-ideas' && section.text.includes('仅保存用户明确指定的内容')), '应向 AI 传达明确请求和隐私边界')
-  assert.ok(assembly.tools.some(tool => tool.name === 'task_workbench_save_idea'), 'AI 系统提示应能看到点子工具')
+  assert.ok(assembly.tools.some(tool => tool.name === 'task_workbench_save_idea'), 'AI 系统提示应能看到随记工具')
   assert.equal(Object.hasOwn(capture.parameters.properties, 'session_id'), false)
   const captureCallId = randomUUID()
-  const captureTitle = `合成会话点子 ${captureCallId}`
+  const captureTitle = `合成会话随记 ${captureCallId}`
   const toolInput = { calls: [{ type: 'tool-call', id: captureCallId, name: 'task_workbench_save_idea', arguments: JSON.stringify({ title: captureTitle, content: '仅本次合成输入' }) }], agent: { session: { id: 'fixture-main' } }, signal: new AbortController().signal }
   const dispatched = await current.ctx.get('tools').execute(toolInput)
   assert.equal(dispatched.results.length, 1)
@@ -242,11 +242,13 @@ try {
   const afterRejection = await current.callIdea('read')
   assert.equal(afterRejection.value.ideas.length, snapshotFromTool.value.ideas.length)
   const folderId = randomUUID(); const ideaId = randomUUID()
-  const folderResult = await current.callIdea('mutate', { request: { type: 'createFolder', id: folderId, value: { title: '合成点子文件夹', summary: '合成摘要' } } })
+  const folderResult = await current.callIdea('mutate', { request: { type: 'createFolder', id: folderId, value: { title: '合成随记文件夹', summary: '合成摘要' } } })
   assert.equal(folderResult.ok, true)
-  let ideaResult = await current.callIdea('mutate', { request: { type: 'createIdea', id: ideaId, value: { title: '合成点子', content: '合成内容', kind: 'spark', tags: ['测试'], folderIds: [folderId], sessionIds: ['fixture-main'] } } })
+  let ideaResult = await current.callIdea('mutate', { request: { type: 'createIdea', id: ideaId, value: { title: '合成随记', content: '合成内容', kind: 'spark', tags: ['测试'], folderIds: [folderId], sessionIds: ['fixture-main'] } } })
   assert.equal(ideaResult.ok, true)
-  ideaResult = await current.callIdea('mutate', { request: { type: 'trashIdea', id: ideaId, expectedVersion: 1 } })
+  const createdIdea = ideaResult.value.ideas.find(item => item.id === ideaId)
+  ideaResult = await current.callIdea('mutate', { request: { type: 'trashIdea', id: ideaId, expectedVersion: createdIdea.version } })
+  assert.equal(ideaResult.ok, true, JSON.stringify(ideaResult))
   assert.notEqual(ideaResult.value.ideas.find(item => item.id === ideaId).trashedAt, null)
   await current.ctx.fiber.dispose()
   current = await open()
@@ -285,7 +287,7 @@ try {
   assert.equal((await current.ctx.get('systemPrompt').assemble()).sections.some(section => section.name === 'plugin:task-workbench-ideas'), false, '卸载工作台应注销提示段')
   console.log(JSON.stringify({ defaultModelLock: '真实宿主默认模型服务验证锁定、阻止写回、重新挂载和卸载恢复', groupOrder: '真实 RPC 分组排序不改变关注分类', ideaCapture: '真实工具注册、执行、会话关联与同次调用去重通过', ideaDomain: '真实 RPC 信封、独立存储、回收及重启恢复通过', archiveAutoUnfollow: '真实 RPC 读取清理与取消归档不复活通过', dshVersion: nativeVersion, passed: ['真实 Cordis 插件注入', '真实 Typert Gateway 认证 owner 调用及参数校验', '真实 storageDomain + JSON 原子落盘', '普通 fork 自动纳入且不改变已有分类', '关闭后重新挂载保留取消快照、排除及开关，再原子恢复备注与分类'], scope: '使用已安装 DSH 官方服务和合成会话；不接触运行中的 GUI 或真实会话。' }, null, 2))
 } finally { await current.ctx.fiber.dispose() }
-// 没有可选 tools 服务时，原有工作台和点子 RPC 仍可使用。
+// 没有可选 tools 服务时，原有工作台和随记 RPC 仍可使用。
 const withoutTools = await open(false)
 try {
   assert.equal((await withoutTools.callIdea('read')).ok, true)

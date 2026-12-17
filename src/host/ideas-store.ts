@@ -1,10 +1,15 @@
+import { isDeepStrictEqual } from 'node:util'
 import { IDEAS_DOMAIN, ideaCommandSchema, ideasStateSchema, initialIdeasState, type IdeaCommand, type IdeaValues, type IdeasState } from '../shared/ideas.ts'
 import { WorkbenchError } from './store.ts'
 
-export interface IdeasMedium { get(): unknown; set(state: IdeasState): Promise<void> }
+export interface IdeasMedium {
+  get(): unknown
+  read?(): Promise<IdeasState>
+  set(state: IdeasState): Promise<void>
+}
 export interface IdeasDomainFacility { open(spec: unknown): Promise<{ global: IdeasMedium; close(): Promise<void> }> }
 
-/** 独立数据域，所有点子/文件夹变更串行写入；成功落盘后才对外发布。 */
+/** 独立数据域，所有随记/文件夹变更串行写入；成功落盘后才对外发布。 */
 export class IdeasStore {
   private state: IdeasState
   private tail: Promise<unknown> = Promise.resolve()
@@ -13,14 +18,30 @@ export class IdeasStore {
     this.state = ideasStateSchema.parse(medium.get())
   }
   snapshot(): IdeasState { return structuredClone(this.state) }
+  private async reload(): Promise<void> {
+    if (!this.medium.read) return
+    const latest = await this.medium.read()
+    latest.revision = this.state.revision
+    if (isDeepStrictEqual(latest, this.state)) return
+    latest.revision++
+    this.state = latest
+  }
+  async readLatest(): Promise<IdeasState> {
+    if (!this.medium.read) return this.snapshot()
+    const run = this.tail.then(async () => { await this.reload(); return this.snapshot() })
+    this.tail = run.catch(() => undefined)
+    return run
+  }
   async command(raw: unknown, signal?: AbortSignal): Promise<IdeasState> {
     signal?.throwIfAborted()
     const parsed = ideaCommandSchema.safeParse(raw)
-    if (!parsed.success) throw new WorkbenchError('invalid_input', '点子操作参数无效，请检查标题、标签、字数和关联数量')
-    if (this.closing) throw new WorkbenchError('closed', '点子存储已关闭')
+    if (!parsed.success) throw new WorkbenchError('invalid_input', '随记操作参数无效，请检查标题、标签、字数和关联数量')
+    if (this.closing) throw new WorkbenchError('closed', '随记存储已关闭')
     const request = parsed.data
     const run = this.tail.then(async () => {
       // 等待串行队列期间可能已被用户取消；未开始写盘时不得再提交。
+      signal?.throwIfAborted()
+      await this.reload()
       signal?.throwIfAborted()
       const draft = structuredClone(this.state)
       this.apply(draft, request)
@@ -30,6 +51,7 @@ export class IdeasStore {
       signal?.throwIfAborted()
       await this.medium.set(structuredClone(next))
       this.state = next
+      await this.reload()
       return this.snapshot()
     })
     this.tail = run.catch(() => undefined)
@@ -46,9 +68,9 @@ export class IdeasStore {
       if (existing) {
         const { title, content, kind, tags, folderIds, sessionIds } = existing
         if (existing.trashedAt === null && JSON.stringify({ title, content, kind, tags, folderIds, sessionIds }) === JSON.stringify(request.value)) return
-        throw new WorkbenchError('id_conflict', '此点子编号已存在，请刷新确认后重试')
+        throw new WorkbenchError('id_conflict', '此随记编号已存在，请刷新确认后重试')
       }
-      if (state.ideas.length >= 10000) throw new WorkbenchError('limit', '点子已达 10000 条上限，数据没有修改')
+      if (state.ideas.length >= 10000) throw new WorkbenchError('limit', '随记已达 10000 条上限，数据没有修改')
       this.checkFolders(state, request.value)
       state.ideas.push({ id: request.id, ...request.value, createdAt: now, updatedAt: now, trashedAt: null, version: 1 })
       return
@@ -86,7 +108,7 @@ export class IdeasStore {
         Object.assign(folder, request.value, { version: folder.version + 1, updatedAt: now })
       } else {
         state.folders = state.folders.filter(item => item.id !== request.id)
-        // 回收站中的点子也移除已删除文件夹；只改变归类，不删除点子。
+        // 回收站中的随记也移除已删除文件夹；只改变归类，不删除随记。
         for (const idea of state.ideas) if (idea.folderIds.includes(request.id)) {
           idea.folderIds = idea.folderIds.filter(id => id !== request.id)
           idea.version += 1; idea.updatedAt = now
@@ -95,23 +117,23 @@ export class IdeasStore {
       return
     }
     const idea = state.ideas.find(item => item.id === request.id)
-    if (!idea) throw new WorkbenchError('idea_missing', '点子已不存在，请刷新后重试')
+    if (!idea) throw new WorkbenchError('idea_missing', '随记已不存在，请刷新后重试')
     if (request.type === 'linkSession') {
       if (idea.sessionIds.includes(request.sessionId)) return
-      if (idea.sessionIds.length >= 20) throw new WorkbenchError('limit', '点子已关联 20 条会话，请先移除一条关联')
+      if (idea.sessionIds.length >= 20) throw new WorkbenchError('limit', '随记已关联 20 条会话，请先移除一条关联')
       idea.sessionIds.push(request.sessionId)
       idea.version += 1
       idea.updatedAt = now
       return
     }
-    if (idea.version !== request.expectedVersion) throw new WorkbenchError('version_conflict', '点子已在其他窗口更新，已保留当前输入，请刷新核对后重试')
+    if (idea.version !== request.expectedVersion) throw new WorkbenchError('version_conflict', '随记已在其他窗口更新，已保留当前输入，请刷新核对后重试')
     if (request.type === 'trashIdea' || request.type === 'restoreIdea') {
       if ((request.type === 'trashIdea') === (idea.trashedAt !== null)) return
       idea.trashedAt = request.type === 'trashIdea' ? now : null
       idea.version += 1; idea.updatedAt = now
       return
     }
-    if (idea.trashedAt !== null) throw new WorkbenchError('in_trash', '点子已在回收站，请先恢复再编辑')
+    if (idea.trashedAt !== null) throw new WorkbenchError('in_trash', '随记已在回收站，请先恢复再编辑')
     this.checkFolders(state, request.value)
     const { title, content, kind, tags, folderIds, sessionIds } = idea
     if (JSON.stringify({ title, content, kind, tags, folderIds, sessionIds }) === JSON.stringify(request.value)) return

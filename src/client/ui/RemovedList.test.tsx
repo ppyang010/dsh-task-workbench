@@ -14,7 +14,7 @@ function state(): ClientState {
   board.removedEntries = [{ entry: { sessionId: 'new', columnId: 'later', note: '保留接口验证备注', source: 'manual', addedAt: 1, updatedAt: 2, version: 3 }, removedAt: 10 }]
   return { board, sessions: [session('legacy'), session('new'), session('archived', { archived: true })], connected: true, runtimeReady: true, loading: false, saving: false }
 }
-const markup = (value: ClientState) => renderToStaticMarkup(createElement(RemovedList, { state: value, busy: false, openingId: null, onRestore: async () => true, onOpen: async () => {}, onRefresh: async () => {}, onArchive: () => {} }))
+const markup = (value: ClientState) => renderToStaticMarkup(createElement(RemovedList, { state: value, busy: false, openingId: null, onRestore: async () => true, onOpen: async () => {}, onRefresh: async () => {}, onArchive: () => {}, onUnarchive: async () => true }))
 
 test('新旧取消关注记录均可见，新快照优先，备注、原分类和 ID 可追溯', () => {
   const value = state()
@@ -47,9 +47,9 @@ test('缺失、归档、目录同步和断线时禁用恢复且保留记录', ()
   }
   const cards = markup(value).match(/<article[\s\S]*?<\/article>/g) ?? []
   for (const id of ['new', 'legacy', 'archived', 'missing']) {
-    const button = cards.find(card => card.includes(`data-removed-session="${id}"`))?.match(/<button[^>]*>归档会话<\/button>/)?.[0]
+    const button = cards.find(card => card.includes(`data-removed-session="${id}"`))?.match(id === 'archived' ? /<button[^>]*>取消归档<\/button>/ : /<button[^>]*>归档会话<\/button>/)?.[0]
     assert.ok(button, `${id} 显示归档入口`)
-    assert.equal(button.includes('disabled=""'), id === 'archived' || id === 'missing')
+    assert.equal(button.includes('disabled=""'), id === 'missing')
   }
   assert.equal(value.board.excludedSessionIds.length, 4)
 })

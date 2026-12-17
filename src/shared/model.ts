@@ -1,23 +1,27 @@
 import { z } from 'zod'
 
-export const VERSION = '0.22.3'
+export const VERSION = '0.26.0'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
-export const COLUMNS = [
+export const BOARD_COLUMNS = [
   { id: 'focus', title: '我的关注', description: '最近要推进，随时回来继续' },
   { id: 'waiting', title: '等我处理', description: '上块看运行中，下块看等待回应与完成未读；关注原卡片不离开' },
   { id: 'later', title: '暂时搁置', description: '先留着，之后回来继续' },
 ] as const
+export const COLUMNS = [...BOARD_COLUMNS, { id: 'completed', title: '阶段完成', description: '阶段已收尾，留待继续或回顾' }] as const
 export type ColumnId = typeof COLUMNS[number]['id']
-export const columnSchema = z.enum(['focus', 'waiting', 'later'])
+export const boardColumnSchema = z.enum(['focus', 'waiting', 'later'])
+export const columnSchema = boardColumnSchema.or(z.literal('completed'))
 export const sessionIdSchema = z.string().min(1).max(300).refine(s => s.trim() === s && !/[\u0000-\u001f\u007f]/.test(s), '会话 ID 无效')
 export const entrySchema = z.object({
+  pinned: z.literal(true).optional(),
   sessionId: sessionIdSchema,
   columnId: columnSchema,
   note: z.string().max(2000),
   source: z.enum(['manual', 'auto', 'sidechat']),
   addedAt: z.number().finite().nonnegative(),
+  stageCompletedAt: z.number().finite().nonnegative().optional(),
   updatedAt: z.number().finite().nonnegative(),
   version: z.number().int().min(1),
 }).strict()
@@ -43,7 +47,14 @@ export type ModelCatalog = z.infer<typeof modelCatalogSchema>
 export const DEFAULT_CHAT_BACKGROUND = '#f3f0e7'
 export const chatBackgroundSchema = z.object({ enabled: z.boolean(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/, '请输入六位十六进制颜色') }).strict()
 export type ChatBackground = z.infer<typeof chatBackgroundSchema>
+export const titleOptionsSchema = z.object({ focus: z.boolean(), completed: z.boolean(), direct: z.boolean() }).strict()
+export type TitleOptions = z.infer<typeof titleOptionsSchema>
+export const defaultTitleOptions: TitleOptions = { focus: false, completed: false, direct: false }
+const titleRecord = z.object({ sessionId: sessionIdSchema, previous: z.string().min(1).max(4096), applied: z.string().min(1).max(80) }).strict()
+export type TitleRecord = z.infer<typeof titleRecord>
 export const stateSchema = z.object({
+  titleOptions: titleOptionsSchema.optional(),
+  titleHistory: z.array(titleRecord).max(20000).optional(),
   schemaVersion: z.literal(1),
   revision: z.number().int().nonnegative(),
   settings: z.object({ autoCollect: z.boolean(), autoCollectSidechat: z.boolean().default(false), lockDefaultModel: z.boolean().default(false), defaultModelSelection: modelSelectionSchema.default(LOCKED_DEFAULT_MODEL), copySessionName: z.boolean().default(false), chatBackground: chatBackgroundSchema.default({ enabled: false, color: DEFAULT_CHAT_BACKGROUND }), mirrorActivity: z.boolean().default(true), autoCompleteSummary: z.boolean().default(false) }).strict(),
@@ -73,7 +84,15 @@ export type BoardState = z.infer<typeof stateSchema>
 export function initialState(): BoardState {
   return { schemaVersion: 1, revision: 0, settings: { autoCollect: false, autoCollectSidechat: false, lockDefaultModel: false, defaultModelSelection: { ...LOCKED_DEFAULT_MODEL }, copySessionName: false, chatBackground: { enabled: false, color: DEFAULT_CHAT_BACKGROUND }, mirrorActivity: true, autoCompleteSummary: false }, entries: [], excludedSessionIds: [], removedEntries: [] }
 }
+export const cardActions = { top: '移到顶部', up: '上移', down: '下移', bottom: '移到底部', pin: '固定置顶', unpin: '取消置顶' } as const
+export type CardAction = keyof typeof cardActions
 export const commandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('orderCards'), action: z.enum(['top', 'up', 'down', 'bottom', 'pin', 'unpin']),
+    expectedRevision: z.number().int().nonnegative(), sessionIds: z.array(sessionIdSchema).min(1).max(500),
+    members: z.array(z.object({ sessionId: sessionIdSchema, workspaceId: z.string().max(300) }).strict()).min(1).max(100000),
+  }).strict(),
+  z.object({ type: z.literal('titleOptions'), value: titleOptionsSchema }).strict(),
+  z.object({ type: z.literal('titleHistory'), record: titleRecord, remove: z.boolean() }).strict(),
   z.object({ type: z.literal('add'), sessionIds: z.array(sessionIdSchema).min(1).max(500), columnId: columnSchema }).strict(),
   z.object({ type: z.literal('unfollow'), sessionId: sessionIdSchema }).strict(),
   z.object({ type: z.literal('unfollowMany'), sessionIds: z.array(sessionIdSchema).min(1).max(500) }).strict(),
@@ -120,12 +139,15 @@ export interface ArchiveItemResult { sessionId: string; title: string; ok: boole
 export interface ArchiveBatchResult { items: ArchiveItemResult[]; syncWarning?: string }
 export interface BoardControllerFace {
   loadModelCatalog?(signal: AbortSignal): Promise<ModelCatalog>
+  unarchiveSession?(id: string): Promise<boolean>
   archiveSessions?(sessionIds: string[]): Promise<ArchiveBatchResult>
   subscribe(listener: () => void): () => void
   getSnapshot(): ClientState
   refresh(): Promise<void>
   command(command: Command): Promise<boolean>
   openSession(sessionId: string): Promise<boolean>
-  renameSession(sessionId: string, title: string): Promise<boolean>
+  titleModel?(signal: AbortSignal): Promise<ModelSelection>
+  suggestTitle?(sessionId: string, expectedModel: ModelSelection, signal: AbortSignal): Promise<{ title: string; partial: boolean }>
+  renameSession(sessionId: string, title: string, expectedTitle?: string, options?: { undo?: boolean; trigger?: 'focus' | 'completed'; signal?: AbortSignal }): Promise<boolean>
   clearError(): void
 }

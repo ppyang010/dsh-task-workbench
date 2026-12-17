@@ -8,7 +8,7 @@ import { IdeasPage } from './IdeasPage.tsx'
 import { SentinelPage } from './SentinelPage.tsx'
 import type { SentinelState } from '../sentinel.ts'
 
-/** 保留关注筛选与点子草稿，哨兵仅在当前页签读取。 */
+/** 保留关注筛选与随记草稿，哨兵仅在当前页签读取。 */
 export function WorkbenchPage({ board, ideas, groupOrder, ideaConversation, onNewSession, onOpenMonitor, loadSentinels, locateRequest, onLocated }: {
   locateRequest?: { sessionId: string }
   onLocated?: (request: { sessionId: string }) => void
@@ -40,7 +40,7 @@ export function WorkbenchPage({ board, ideas, groupOrder, ideaConversation, onNe
   return <div className="dtw-root dtw-workbench-shell">
     <nav className="dtw-module-tabs" aria-label="工作台模块">
       <button type="button" aria-pressed={tab === 'focus'} onClick={() => setTab('focus')}>我的关注</button>
-      <button type="button" aria-pressed={tab === 'ideas'} onClick={() => { setIdeasVisited(true); setTab('ideas') }}>点子</button>
+      <button type="button" aria-pressed={tab === 'ideas'} onClick={() => { setIdeasVisited(true); setTab('ideas') }}>随记</button>
       <button type="button" aria-pressed={tab === 'sentinel'} onClick={() => setTab('sentinel')}>哨兵</button>
     </nav>
     {tab === 'sentinel' && <div className="dtw-module-body"><SentinelPage board={board} onOpenMonitor={onOpenMonitor} load={loadSentinels} /></div>}

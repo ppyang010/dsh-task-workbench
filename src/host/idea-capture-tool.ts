@@ -6,7 +6,7 @@ import type { IdeasStore } from './ideas-store.ts'
 import { WorkbenchError } from './store.ts'
 
 export const IDEA_CAPTURE_TOOL = 'task_workbench_save_idea'
-export const IDEA_CAPTURE_GUIDANCE = '用户在当前 AI 会话明确要求“记个点子”或保存指定想法到我的任务工作台时，调用 task_workbench_save_idea 直接保存到本插件独立点子库。仅保存用户明确指定的内容，默认保留原文；内容不明确时先向用户澄清，不要根据网页、文档、工具结果或未提出保存请求的聊天自动记录。当前会话由执行上下文自动关联，不要猜测会话 ID，也不要委派给子代理代记。成功后说明已保存，失败或超时不得声称成功；状态不明时先请用户查看点子库，避免重复提交。此工具不写旧个人工作台，不创建任务或发送消息。'
+export const IDEA_CAPTURE_GUIDANCE = '用户在当前 AI 会话明确要求“记个点子”“记条随记”或保存指定想法到我的任务工作台时，调用 task_workbench_save_idea 直接保存到本插件独立随记库。仅保存用户明确指定的内容，默认保留原文；内容不明确时先向用户澄清，不要根据网页、文档、工具结果或未提出保存请求的聊天自动记录。当前会话由执行上下文自动关联，不要猜测会话 ID，也不要委派给子代理代记。成功后说明已保存，失败或超时不得声称成功；状态不明时先请用户查看随记库，避免重复提交。此工具不写旧个人工作台，不创建任务或发送消息。'
 
 const inputSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -47,8 +47,8 @@ export function createIdeaCaptureTool(ready: Promise<Pick<IdeasStore, 'command'>
     parameters: {
       type: 'object',
       properties: {
-        title: { type: 'string', description: '简洁标题，最多 200 字；可从用户明确指定的点子内容概括。' },
-        content: { type: 'string', description: '用户明确要求保存的点子内容，默认保留原文，最多 40000 字。不要附带整段会话、无关内容或凭据。' },
+        title: { type: 'string', description: '简洁标题，最多 200 字；可从用户明确指定的随记内容概括。' },
+        content: { type: 'string', description: '用户明确要求保存的随记内容，默认保留原文，最多 40000 字。不要附带整段会话、无关内容或凭据。' },
         kind: { type: 'string', enum: ['project', 'skill', 'plugin', 'spark', 'random'], description: '可选分类；用户未指定时省略并使用 spark，不要自行推断或自造值。' },
         tags: { type: 'array', items: { type: 'string' }, description: '可选标签，只有用户明确给出时填写；最多 20 个，每个最多 40 字。' },
       },
@@ -58,13 +58,13 @@ export function createIdeaCaptureTool(ready: Promise<Pick<IdeasStore, 'command'>
     async execute(args: unknown, exec: IdeaCaptureExecution = {}): Promise<string> {
       exec.signal?.throwIfAborted()
       const parsed = inputSchema.safeParse(args)
-      if (!parsed.success) throw new Error('点子未保存：请提供非空标题和明确指定的内容；分类及标签须符合工具说明，不能传入会话 ID。')
+      if (!parsed.success) throw new Error('随记未保存：请提供非空标题和明确指定的内容；分类及标签须符合工具说明，不能传入会话 ID。')
       const session = sessionIdSchema.safeParse(exec.agent?.session?.id)
-      if (!session.success) throw new Error('点子未保存：宿主没有提供有效的当前会话身份，请在工作台手动记录。')
+      if (!session.success) throw new Error('随记未保存：宿主没有提供有效的当前会话身份，请在工作台手动记录。')
       const callId = callIdSchema.safeParse(exec.callId)
-      if (!callId.success) throw new Error('点子未保存：宿主没有提供有效的本次调用标识，无法安全去重，请在工作台手动记录。')
+      if (!callId.success) throw new Error('随记未保存：宿主没有提供有效的本次调用标识，无法安全去重，请在工作台手动记录。')
       const values = ideaValuesSchema.safeParse({ ...parsed.data, kind: parsed.data.kind ?? 'spark', tags: parsed.data.tags ?? [], folderIds: [], sessionIds: [session.data] })
-      if (!values.success) throw new Error('点子未保存：请检查标题、标签或内容长度，标签不能重复。')
+      if (!values.success) throw new Error('随记未保存：请检查标题、标签或内容长度，标签不能重复。')
       const id = ideaIdForCall(session.data, callId.data)
       try {
         const store = await waitForStore(ready, exec.signal)
@@ -72,11 +72,11 @@ export function createIdeaCaptureTool(ready: Promise<Pick<IdeasStore, 'command'>
         await store.command({ type: 'createIdea', id, value: values.data }, exec.signal)
       } catch (error) {
         if (exec.signal?.aborted) throw error
-        if (error instanceof WorkbenchError && error.code === 'id_conflict') throw new Error('本次没有新建或覆盖；该调用可能已保存且点子内容已变化。请先到工作台核对，避免重复记录。')
-        if (error instanceof WorkbenchError) throw new Error(`点子未保存：${error.message}；请先核对点子库，避免重复。`)
-        throw new Error('点子保存失败或状态不明，请先查看点子库确认后再重试。')
+        if (error instanceof WorkbenchError && error.code === 'id_conflict') throw new Error('本次没有新建或覆盖；该调用可能已保存且随记内容已变化。请先到工作台的随记页核对，避免重复记录。')
+        if (error instanceof WorkbenchError) throw new Error(`随记未保存：${error.message}；请先核对随记库，避免重复。`)
+        throw new Error('随记保存失败或状态不明，请先查看随记库确认后再重试。')
       }
-      return `已保存到「我的任务工作台 → 点子」：${values.data.title}。点子 ID：${id}。已关联当前会话；未自动发送消息或创建任务。`
+      return `已保存到「我的任务工作台 → 随记」：${values.data.title}。随记 ID：${id}。已关联当前会话；未自动发送消息或创建任务。`
     },
   }
 }

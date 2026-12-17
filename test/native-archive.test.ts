@@ -8,7 +8,7 @@ function fixture() {
   const state: RuntimeSnapshot = { connected: true, ready: true, sessions: ['a', 'b', 'c'].map(id => ({ id, title: `会话${id}`, workspaceId: 'w', workspaceTitle: '工作区', updatedAt: 1, status: 'idle', archived: false, missing: false, subagent: false, openable: true })) }
   const calls: string[] = []; let failRead = false; let listener = () => {}
   let archive: (id: string) => Promise<void> = async id => { state.sessions.find(s => s.id === id)!.archived = true; listener() }
-  const runtime: RuntimeFace = { snapshot: () => state, subscribe: fn => { listener = fn; return () => {} }, refresh: async () => {}, open: async () => {}, rename: async () => {}, archive: async id => { calls.push(id); await archive(id) } }
+  const runtime: RuntimeFace = { snapshot: () => state, subscribe: fn => { listener = fn; return () => {} }, refresh: async () => {}, open: async () => {}, rename: async () => {}, unarchive: async id => { calls.push(id); state.sessions.find(s => s.id === id)!.archived = false; listener() }, archive: async id => { calls.push(id); await archive(id) } }
   const controller = new BoardController({ call: async (_channel, endpoint, payload) => {
     assert.ok(endpoint.endsWith('/read'), '归档不伪造关注写操作')
     assert.deepEqual(payload, { args: {} }, '沿用真实 RPC 信封')
@@ -79,4 +79,24 @@ test('适配层调用 DSH 原生 workspaces.archiveSession，明确禁止强制�
   await assert.rejects(runtime.archive!('native-id'), /未归档/)
   services.workspaces = {}
   await assert.rejects(runtime.archive!('native-id'), /不支持/)
+})
+
+
+test('手动取消归档只恢复原会话，重复操作幂等，断线不执行', async () => {
+  const f = fixture()
+  try {
+    await f.controller.refresh()
+    f.state.sessions[0].archived = true
+    f.state.connected = false
+    f.notify()
+    assert.equal(await f.controller.unarchiveSession('a'), false)
+    f.state.connected = true
+    f.notify()
+    await f.controller.refresh()
+    assert.equal(await f.controller.unarchiveSession('a'), true)
+    assert.equal(f.controller.getSnapshot().sessions[0].archived, false)
+    assert.equal(await f.controller.unarchiveSession('a'), true)
+    assert.deepEqual(f.calls, ['a'])
+    assert.equal(f.controller.getSnapshot().board.entries.length, 0)
+  } finally { f.dispose() }
 })

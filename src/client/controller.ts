@@ -1,7 +1,17 @@
 import { RPC_NAMESPACE, initialState, stateSchema, sessionIdSchema, modelCatalogSchema, type ModelCatalog, type ArchiveBatchResult, type BoardState, type BoardControllerFace, type ClientState, type Command, type SessionView } from '../shared/model.ts'
 import type { RuntimeFace } from './runtime.ts'
+import { modelSelectionSchema, type ModelSelection } from '../shared/model.ts'
+import { titleResult } from '../shared/title.ts'
 
 export interface RemoteFace { call(channel: string, endpoint: string, payload: unknown, signal?: AbortSignal): Promise<any> }
+export class CatalogError extends Error {}
+
+function missingCatalog(error: unknown, endpoint: string) {
+  if (!error || typeof error !== 'object') return false
+  const code = 'code' in error ? error.code : undefined
+  return code === 'gateway/method-unavailable' || code === 'gateway/definition-unavailable' ||
+    (error instanceof Error && error.message === `transport failure for /api/${endpoint}: HTTP 404`)
+}
 export class BoardController implements BoardControllerFace {
   private state: ClientState = { board: initialState(), sessions: [], loading: true, saving: false, connected: false, runtimeReady: false }
   private listeners = new Set<() => void>()
@@ -69,9 +79,27 @@ export class BoardController implements BoardControllerFace {
     return this.inflight
   }
   loadModelCatalog = async (signal: AbortSignal): Promise<ModelCatalog> => {
-    const response = await this.rpc.call('/api', 'session/modelCatalog', { args: {} }, AbortSignal.any([signal, AbortSignal.timeout(12000)]))
-    if (!response?.ok) throw new Error('暂时无法加载 DSH 模型目录')
-    return modelCatalogSchema.parse(response.value)
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(12000)])
+    // 只有宿主缺少新接口时才尝试旧路径，两次请求共用超时与取消信号。
+    for (const endpoint of ['models/catalog', 'session/modelCatalog']) {
+      deadline.throwIfAborted()
+      let response
+      try {
+        response = await this.rpc.call('/api', endpoint, { args: {} }, deadline)
+        if (!response?.ok) throw response?.error
+      } catch (error) {
+        signal.throwIfAborted()
+        if (deadline.aborted) throw new CatalogError('读取模型目录超时，请稍后重试。')
+        if (missingCatalog(error, endpoint)) continue
+        if (error instanceof Error && /HTTP 40[13]$/.test(error.message)) throw new CatalogError('无权读取模型目录，请检查 DSH 访问权限。')
+        throw new CatalogError(response ? 'DSH 模型目录服务暂不可用。' : '无法连接 DSH，请检查连接后重试。')
+      }
+      deadline.throwIfAborted()
+      const catalog = modelCatalogSchema.safeParse(response.value)
+      if (!catalog.success) throw new CatalogError('DSH 模型目录格式不兼容，请检查工作台版本。')
+      return catalog.data
+    }
+    throw new CatalogError('当前 DSH 缺少模型目录接口，请检查版本。')
   }
   async command(command: Command): Promise<boolean> {
     if (this.state.saving || this.state.loading || !this.state.connected) return false
@@ -93,8 +121,31 @@ export class BoardController implements BoardControllerFace {
       return true
     } catch (error) { this.patch({ error: error instanceof Error ? error.message : '暂时无法打开原会话' }); return false }
   }
-  async renameSession(id: string, title: string): Promise<boolean> {
+  private async titleCall(method: string, args: unknown, signal: AbortSignal) {
+    const response = await this.rpc.call('/api', `${RPC_NAMESPACE}/${method}`, { args }, signal)
+    if (!response?.ok) throw new Error('无法连接智能命名服务')
+    if (!response.value?.ok) throw new Error(response.value?.error?.message || '智能命名失败，请重试')
+    return response.value.value
+  }
+  async titleModel(signal: AbortSignal) {
+    return modelSelectionSchema.parse(await this.titleCall('titleModel', {}, AbortSignal.any([signal, AbortSignal.timeout(12000)])))
+  }
+  async suggestTitle(sessionId: string, expectedModel: ModelSelection, signal: AbortSignal) {
+    const key = { sessionId, requestId: crypto.randomUUID() }
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(65000)])
+    deadline.throwIfAborted()
+    const cancel = () => { void this.titleCall('cancelTitle', { request: key }, AbortSignal.timeout(5000)).catch(() => {}) }
+    deadline.addEventListener('abort', cancel, { once: true })
+    try {
+      const result = titleResult.parse(await this.titleCall('suggestTitle', { request: { ...key, expectedModel } }, deadline))
+      deadline.throwIfAborted()
+      if (result.sessionId !== sessionId || result.requestId !== key.requestId) throw new Error('标题请求已失效')
+      return result
+    } finally { deadline.removeEventListener('abort', cancel) }
+  }
+  async renameSession(id: string, title: string, expectedTitle?: string, options?: { undo?: boolean; trigger?: 'focus' | 'completed'; signal?: AbortSignal }): Promise<boolean> {
     if (this.stopped || this.state.saving || this.state.loading) return false
+    if (expectedTitle !== undefined) this.syncRuntime()
     const name = title.trim()
     const target = this.state.sessions.find(session => session.id === id)
     if (!name) { this.patch({ error: '会话名不能为空' }); return false }
@@ -102,15 +153,55 @@ export class BoardController implements BoardControllerFace {
       this.patch({ error: '当前会话不可修改名称，请确认连接正常且会话未归档' }); return false
     }
     if (target.sidechat) { this.patch({ error: '请在原侧聊界面管理会话名称' }); return false }
+    if (expectedTitle !== undefined && target.title !== expectedTitle) {
+      this.patch({ error: '会话名已变化，未覆盖新名称。请重新打开智能命名。' }); return false
+    }
     if (name === target.title) { this.clearError(); return true }
     this.patch({ saving: true, error: undefined })
     try {
+      if (options?.trigger) {
+        const allowed = await this.titleCall('allowDirectTitle', { request: { sessionId: id, original: expectedTitle, trigger: options.trigger } }, AbortSignal.timeout(12000))
+        const latest = this.runtime.snapshot()
+        const row = latest.sessions.find(s => s.id === id)
+        if (allowed !== true || !latest.ready || !latest.connected || !row?.openable || row.title !== expectedTitle || !['idle', 'unread'].includes(row.status) || row.archived || row.sidechat || row.subagent || row.missing) {
+          this.patch({ error: '已保护原标题，仅生成建议，请手动确认。' }); return false
+        }
+      }
+      if (options?.signal?.aborted || this.stopped) return false
       await this.runtime.rename(id, name)
       // 原生接口在确认后更新宿主标题投影，看板直接同步同一份目录。
       this.syncRuntime()
+      if (expectedTitle !== undefined && this.state.sessions.find(session => session.id === id)?.title !== name) {
+        this.patch({ error: '已提交改名，但当前标题与预期不一致，请核对原会话。' })
+        return false
+      }
+      const previous = this.state.board.titleHistory?.find(item => item.sessionId === id)
+      const record = options?.undo || expectedTitle === undefined ? previous : { sessionId: id, previous: expectedTitle, applied: name }
+      if (record) {
+        try { this.accept(await this.request('mutate', { request: { type: 'titleHistory', record, remove: options?.undo === true || expectedTitle === undefined } })) }
+        catch { this.patch({ error: '名称已修改，但撤销记录未能同步，请核对会话。' }) }
+      }
       return true
     } catch (error) { this.patch({ error: error instanceof Error ? error.message : '会话名未保存，请稍后重试' }); return false }
     finally { this.patch({ saving: false }) }
+  }
+  async unarchiveSession(id: string): Promise<boolean> {
+    if (this.stopped || this.state.saving || this.state.loading) return false
+    this.patch({ saving: true, error: undefined })
+    try {
+      this.syncRuntime()
+      const target = this.state.sessions.find(session => session.id === id)
+      if (!this.state.connected || !this.state.runtimeReady || !target || target.missing || target.subagent) throw new Error('原会话暂不可用，请刷新后重试')
+      if (target.archived) {
+        if (!this.runtime.unarchive) throw new Error('当前 DSH 版本不支持取消归档')
+        await this.runtime.unarchive(id)
+        this.syncRuntime()
+      }
+      return true
+    } catch (error) {
+      this.patch({ error: error instanceof Error ? error.message : '取消归档失败，请刷新确认后重试' })
+      return false
+    } finally { this.patch({ saving: false }) }
   }
   async archiveSessions(sessionIds: string[]): Promise<ArchiveBatchResult> {
     if (this.stopped || this.state.saving || this.state.loading) throw new Error('正在处理其他操作，请稍后重试')

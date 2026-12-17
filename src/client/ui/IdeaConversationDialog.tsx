@@ -41,12 +41,12 @@ export function IdeaConversationDialog({ idea, initialText, catalog, conversatio
         <label>首条消息<textarea aria-label="新对话首条消息" data-dtw-initial-focus value={text} rows={12} required disabled={busy || !!attempt} onChange={event => setText(event.target.value)} /></label>
         {attempt?.workspaceAttachFailed && <p role="status">新对话已创建，工作区关联未完成。</p>}
         {attempt?.sessionId && !attempt.sent && !attempt.workspaceAttachFailed && <p role="status">新对话已创建。再次发送会沿用这条对话。</p>}
-        {attempt?.sent && <p role="status">首条消息已发送。{attempt.linked ? '新对话已关联到点子。' : '关联尚未保存。'}</p>}
-        {!allowed && <p role="alert">点子已关联 20 条会话，请先移除一条关联。</p>}
+        {attempt?.sent && <p role="status">首条消息已发送。{attempt.linked ? '新对话已关联到随记。' : '关联尚未保存。'}</p>}
+        {!allowed && <p role="alert">随记已关联 20 条会话，请先移除一条关联。</p>}
         {error && <p className="dtw-idea-error" role="alert">{error}</p>}
       </div>
       <footer className="dtw-dialog-footer">
-        <button type="button" className="dtw-button" disabled={busy} onClick={close}>返回点子</button>
+        <button type="button" className="dtw-button" disabled={busy} onClick={close}>返回随记</button>
         {((attempt?.sent && !attempt.linked) || attempt?.workspaceAttachFailed) && <button type="button" className="dtw-button" disabled={busy || !connected || attempt.busy} onClick={() => { void run(true) }}>打开新对话</button>}
         <button type="submit" className="dtw-button dtw-button-primary" disabled={busy || !!attempt?.busy || !connected || !allowed || !!attempt?.workspaceAttachFailed || !text.trim()}>
           {busy ? '正在提交…' : attempt?.linked ? '打开新对话' : attempt?.sent ? '重试关联' : attempt?.sessionId ? '重试发送' : '创建并发送'}

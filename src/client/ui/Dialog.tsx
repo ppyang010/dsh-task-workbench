@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from './Icons.js'
 
-export function Dialog({ title, description, children, onClose, busy, className = '' }: { title: string; description: string; children: ReactNode; onClose: () => void; busy: boolean; className?: string }) {
+export function Dialog({ title, description, children, onClose, busy, drawer = false, className = '' }: { title: string; description: string; children: ReactNode; onClose: () => void; busy: boolean; drawer?: boolean; className?: string }) {
   const id = useId()
   const dialog = useRef<HTMLElement>(null)
   const close = useRef(onClose)
@@ -46,7 +46,7 @@ export function Dialog({ title, description, children, onClose, busy, className 
     }
   }, [])
 
-  return <div className="dtw-overlay" onClick={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
+  return <div className={`dtw-overlay${drawer ? ' dtw-drawer-overlay' : ''}`} onClick={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
     <section ref={dialog} className={`dtw-dialog ${className}`} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} tabIndex={-1}>
       <header className="dtw-dialog-head">
         <div><h2 id={`${id}-title`}>{title}</h2><p id={`${id}-description`}>{description}</p></div>

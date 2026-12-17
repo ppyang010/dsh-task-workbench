@@ -156,3 +156,23 @@ test('宿主 domain 声明隔离且关闭句柄', async () => {
   const opened = await openWatchStore({ open: async (spec: any) => { name = spec.name; return { global: { get: () => spec.global.initial, set: async () => {} }, close: async () => { closed = true } } } })
   assert.equal(name, 'ppyang010_task_workbench'); await opened.close(); assert.equal(closed, true)
 })
+
+
+test('阶段完成保留备注和移入时间，恢复关注不会重置原移入时间', async () => {
+  const { medium, allowed } = fixture()
+  let now = 1
+  const store = new WatchStore(medium, () => now++)
+  await store.command({ type: 'add', sessionIds: ['a'], columnId: 'later' }, allowed)
+  await store.command({ type: 'move', sessionId: 'a', columnId: 'completed' })
+  await store.command({ type: 'note', sessionId: 'a', note: '一期上线', expectedVersion: 2 })
+  await store.command({ type: 'unfollow', sessionId: 'a' })
+  await store.command({ type: 'restore', sessionId: 'a' }, allowed)
+  const restored = new WatchStore(medium, () => now++)
+  assert.equal(restored.snapshot().entries[0].columnId, 'completed')
+  assert.equal(restored.snapshot().entries[0].stageCompletedAt, 2)
+  assert.equal(restored.snapshot().entries[0].note, '一期上线')
+  await restored.command({ type: 'move', sessionId: 'a', columnId: 'focus' })
+  assert.equal(restored.snapshot().entries[0].stageCompletedAt, undefined)
+  await restored.command({ type: 'move', sessionId: 'a', columnId: 'completed' })
+  assert.ok(restored.snapshot().entries[0].stageCompletedAt! > 2)
+})

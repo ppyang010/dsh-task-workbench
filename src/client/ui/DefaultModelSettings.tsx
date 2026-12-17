@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { CatalogError } from '../controller.ts'
 import type { BoardControllerFace, Command, ModelCatalog, ModelSelection } from '../../shared/model.ts'
 
 const modelKey = ({ provider, model }: ModelSelection) => JSON.stringify([provider, model])
@@ -12,17 +13,18 @@ export function DefaultModelSettings({ selection, enabled, disabled, connected, 
   command(command: Command): Promise<boolean>
 }): React.ReactElement {
   const [catalog, setCatalog] = React.useState<ModelCatalog>()
-  const [loadError, setLoadError] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string>()
   const [attempt, retry] = React.useReducer(count => count + 1, 0)
   const [draft, setDraft] = React.useState<ModelSelection>()
   React.useEffect(() => {
     if (!loadCatalog || !connected) return
     const abort = new AbortController()
-    setLoadError(false)
+    setLoadError(undefined)
+    setCatalog(undefined)
     void loadCatalog(abort.signal).then(value => {
       if (!abort.signal.aborted) setCatalog(value)
-    }, () => {
-      if (!abort.signal.aborted) setLoadError(true)
+    }, error => {
+      if (!abort.signal.aborted) setLoadError(error instanceof CatalogError ? error.message : '暂时无法加载模型目录。')
     })
     return () => abort.abort()
   }, [loadCatalog, connected, attempt])
@@ -67,8 +69,9 @@ export function DefaultModelSettings({ selection, enabled, disabled, connected, 
         void command({ type: 'defaultModelSelection', selection: selected }).then(saved => { if (saved) setDraft(undefined) })
       }}>保存默认模型</button>
     </div>
-    {loadError ? <p>暂时无法加载模型目录。 <button type="button" className="dtw-button" disabled={!connected} onClick={retry}>重试</button></p>
+    {!connected ? <p role="status">与 DSH 的连接已断开，重连后将自动读取模型目录。</p>
+      : loadError ? <p role="alert">{loadError} <button type="button" className="dtw-button" onClick={retry}>重试</button></p>
       : !catalog && loadCatalog && connected ? <p role="status">正在读取模型目录…</p>
-        : catalog && (!groups.length || catalog.failures.length > 0) && <p>{groups.length ? '部分模型提供方暂不可用。' : '模型目录暂无可用模型。'} <button type="button" className="dtw-button" onClick={retry}>刷新目录</button></p>}
+        : catalog && (!groups.length || catalog.failures.length > 0 || !model) && <p>{!groups.length ? '模型目录暂无可用模型，请检查模型提供方配置。' : !model ? '所选模型当前不可用，请重新选择或刷新目录。' : '部分模型提供方暂不可用。'} <button type="button" className="dtw-button" onClick={retry}>刷新目录</button></p>}
   </section>
 }

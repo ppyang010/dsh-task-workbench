@@ -1,10 +1,13 @@
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { watchArchived } from './archive-watch.ts'
+import { TitleSuggestions } from './title.ts'
+import { directTitleRequest, titleKey, titleRequest } from '../shared/title.ts'
+import type { SummaryServices } from './session-idea-draft.ts'
 import { RPC_NAMESPACE } from '../shared/model.ts'
 import { installDefaultModelLock } from './default-model-lock.ts'
 import { openWatchStore, WorkbenchError } from './store.ts'
 import { WorkbenchService, type HostServices } from './service.ts'
-import { openIdeasStore } from './ideas-store.ts'
+import { openConfiguredIdeasStore } from './obsidian-ideas.ts'
 import { IdeasRemote } from './ideas-remote.ts'
 import { openSummaryTasks } from './summary-tasks.ts'
 import { createIdeaCaptureTool, IDEA_CAPTURE_GUIDANCE } from './idea-capture-tool.ts'
@@ -17,15 +20,26 @@ export const inject = ['storageDomain', 'sessionQuery', 'workspaceRegistry']
 
 /** 关注数据通过宿主认证 RPC 通道访问，不注册额外 HTTP 路由。 */
 class WorkbenchRemote extends TypertRemoteService {
-  constructor(ctx: any, private ready: Promise<WorkbenchService>) { super(ctx, RPC_NAMESPACE) }
+  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions }) { super(ctx, RPC_NAMESPACE) }
+  @Remote('titleModel')
+  async titleModel() { return this.respond(async () => this.workbench.titles.model()) }
+  @Remote({ name: 'allowDirectTitle', resources: { session: value => directTitleRequest.parse(value).sessionId } })
+  async allowDirectTitle(request: unknown) { return this.respond(async () => {
+    const { sessionId, original, trigger } = directTitleRequest.parse(request)
+    return (await this.workbench.ready).allowDirectTitle(sessionId, original, trigger)
+  }) }
+  @Remote({ name: 'suggestTitle', resources: { session: value => titleRequest.parse(value).sessionId } })
+  async suggestTitle(request: unknown) { return this.respond(() => this.workbench.titles.suggest(request)) }
+  @Remote({ name: 'cancelTitle', resources: { session: value => titleKey.parse(value).sessionId } })
+  async cancelTitle(request: unknown) { return this.respond(async () => { this.workbench.titles.cancel(request); return true }) }
   @Remote('read')
   async read() { return this.respond(async () => {
-    const service = await this.ready
+    const service = await this.workbench.ready
     await service.reconcileArchived()
     return service.read()
   }) }
   @Remote('mutate')
-  async mutate(request: unknown) { return this.respond(async () => (await this.ready).mutate(request)) }
+  async mutate(request: unknown) { return this.respond(async () => (await this.workbench.ready).mutate(request)) }
   private async respond(operation: () => Promise<unknown>) {
     try { return { ok: true, value: await operation() } }
     catch (error) {
@@ -38,7 +52,16 @@ class WorkbenchRemote extends TypertRemoteService {
 export function apply(ctx: any): void {
   const opened = openWatchStore(ctx.get('storageDomain'))
   let validateDefaultModel: HostServices['validateDefaultModel']
+  let services: SummaryServices = {}
+  const titles = new TitleSuggestions(() => services)
   ctx.inject(['agentDefaultModel', 'llm'], (modelCtx: any) => {
+    modelCtx.effect(() => {
+      const query = ctx.get('sessionQuery')
+      const models = modelCtx.get('agentDefaultModel')
+      const llm = modelCtx.get('llm')
+      services = { readSession: query.readSession.bind(query), currentSelection: () => models.currentSelection(), stream: request => llm.stream(request) }
+      return () => { titles.dispose(); services = {} }
+    }, '工作台智能命名')
     modelCtx.effect(async () => {
       const { store } = await opened
       try {
@@ -62,10 +85,10 @@ export function apply(ctx: any): void {
     },
   } as HostServices))
   void ready.catch(() => { ctx.logger?.warn('我的关注初始化失败，未重置已有数据') })
-  ctx.plugin(WorkbenchRemote, ready)
-  const openedIdeas = openIdeasStore(ctx.get('storageDomain'))
+  ctx.plugin(WorkbenchRemote, { ready, titles })
+  const openedIdeas = openConfiguredIdeasStore(ctx.get('storageDomain'))
   const ideasReady = openedIdeas.then(({ store }) => store)
-  void ideasReady.catch(() => { ctx.logger?.warn('独立点子库初始化失败，未重置已有数据') })
+  void ideasReady.catch(() => { ctx.logger?.warn('独立随记库初始化失败，未重置已有数据') })
   const openedSummaries = openSummaryTasks(ctx.get('storageDomain'))
   const summariesReady = openedSummaries.then(({ store }) => store)
   void summariesReady.catch(() => { ctx.logger?.warn('摘要任务初始化失败') })
@@ -89,10 +112,10 @@ export function apply(ctx: any): void {
     await stopWatching?.()
     try { await (await openedGroupOrder).close() } catch { /* 分组顺序初始化失败，不覆盖其他数据。 */ }
     try { await (await openedSummaries).close() } catch { /* 初始化失败已记录。 */ }
-    try { await (await openedIdeas).close() } catch { /* 独立点子库初始化失败，不覆盖原数据。 */ }
+    try { await (await openedIdeas).close() } catch { /* 独立随记库初始化失败，不覆盖原数据。 */ }
     try { await (await opened).close() } catch { /* 已记录初始化失败，不覆盖原有数据。 */ }
   })
-  // 工具和提示服务是可选能力；缺少时不阻断已有工作台。子 fiber 卸载时先注销工具，再关闭点子域。
+  // 工具和提示服务是可选能力；缺少时不阻断已有工作台。子 fiber 卸载时先注销工具，再关闭随记域。
   ctx.inject(['tools'], (toolCtx: any) => {
     toolCtx.effect(() => toolCtx.get('tools').register(createIdeaCaptureTool(ideasReady)), 'task-workbench: save-idea tool')
     toolCtx.inject(['systemPrompt'], (promptCtx: any) => {

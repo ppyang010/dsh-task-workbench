@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
-import { COLUMNS, STATUS_LABELS, type ColumnId, type RuntimeStatus } from '../../shared/model.js'
+import { cardActions, COLUMNS, STATUS_LABELS, type CardAction, type ColumnId, type RuntimeStatus } from '../../shared/model.js'
 import { Icon } from './Icons.js'
 import { formatUpdatedAt, type BoardRow } from './board-helpers.js'
 import { sessionCopyText, writeSessionClipboard } from '../session-copy.js'
@@ -16,7 +16,8 @@ export interface SessionCardProps {
   draft: NoteDraft | null
   setDraft: (draft: NoteDraft | null) => void
   row: BoardRow
-  columnRows: BoardRow[]
+  range?: { first: BoardRow; last: BoardRow }
+  onOrder: (action: CardAction) => void
   busy: boolean
   opening: boolean
   dragging: boolean
@@ -24,6 +25,9 @@ export interface SessionCardProps {
   dropAfter: boolean
   onOpen: () => void
   onRename: () => void
+  onSuggestTitle?: () => void
+  onBatchTitle?: () => void
+  onUndoTitle?: () => void
   onArchive?: () => void
   onIdeaArchive?: () => void
   onUnfollow: () => void
@@ -34,24 +38,18 @@ export interface SessionCardProps {
   onNotice: (message: string) => void
 }
 
-export function SessionCard({ selecting = false, selected = false, onSelect, draft, setDraft, row, columnRows, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
-  const sortableRows = columnRows.filter(item => !item.mirrored && item.entry.columnId === row.displayColumnId)
+export function SessionCard({ selecting = false, selected = false, onSelect, draft, setDraft, row, range, onOrder, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onSuggestTitle, onBatchTitle, onUndoTitle, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
+  const pinAction = row.entry.pinned ? 'unpin' : 'pin'
   const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [above, setAbove] = useState(false)
-  const [moveChoice, setMoveChoice] = useState<ColumnId>()
-  const currentColumn = row.entry.columnId
-  const defaultTarget = currentColumn === 'later' ? 'focus' : 'later'
-  const moveTarget = moveChoice && moveChoice !== currentColumn ? moveChoice : defaultTarget
-  const moveTitle = COLUMNS.find(column => column.id === moveTarget)?.title
   const noteId = useId()
   const textArea = useRef<HTMLTextAreaElement>(null)
   const noteText = useRef<HTMLParagraphElement>(null)
   const menu = useRef<HTMLDetailsElement>(null)
   const menuTrigger = useRef<HTMLElement>(null)
   const title = useRef<HTMLButtonElement>(null)
-  const index = sortableRows.findIndex(item => item.entry.sessionId === row.entry.sessionId)
   const editing = draft !== null
   const disabled = busy || editing || selecting
   const moveDisabled = disabled || row.mirrored
@@ -60,7 +58,6 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
   const closeMenu = (restoreFocus = false) => {
     if (menu.current) menu.current.open = false
     setMenuOpen(false)
-    setMoveChoice(undefined)
     if (restoreFocus) menuTrigger.current?.focus()
   }
   useEffect(() => {
@@ -84,6 +81,25 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
     return () => element.ownerDocument.removeEventListener('pointerdown', outside)
   }, [menuOpen])
   useEffect(() => { if (disabled) closeMenu() }, [disabled])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const panel = menu.current?.querySelector<HTMLElement>('.dtw-card-menu-panel')
+    const trigger = menuTrigger.current
+    if (!panel || !trigger) return
+    const place = () => {
+      const rect = trigger.getBoundingClientRect()
+      const bounds = trigger.closest('.dtw-column-body')?.getBoundingClientRect()
+      const below = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - rect.bottom
+      const above = rect.top - Math.max(0, bounds?.top ?? 0)
+      setAbove(panel.scrollHeight + 6 > below && above > below)
+      panel.style.maxHeight = `${Math.max(64, Math.max(below, above) - 6)}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [menuOpen])
 
   const editNote = () => {
     closeMenu()
@@ -115,6 +131,7 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
     <div className="dtw-card-head">
       {selecting && <input type="checkbox" className="dtw-card-checkbox" checked={selected} disabled={busy} onChange={onSelect} aria-label={`选择会话：${row.title}`} />}
       <span className="dtw-drag-handle" aria-hidden="true" title="拖动调整分类和顺序"><Icon name="grip" /></span>
+      {!row.mirrored && row.entry.pinned && <span className="dtw-pin-label" title="已固定在本组普通卡片之前">置顶</span>}
       <h3><button ref={title} type="button" className="dtw-card-title dtw-open-button" disabled={disabled || opening || !!row.unavailableReason} onClick={onOpen} aria-label={`打开原对话：${row.title}`} title={row.unavailableReason || (editing ? '先保存或取消备注' : row.title)}>{opening ? '正在打开…' : row.title}</button></h3>
       {(row.entry.source === 'sidechat' || row.session?.sidechat) && <span className="dtw-sidechat-label">侧聊</span>}
       <StatusBadge status={row.status} waitingLabel={row.session?.waitingLabel} />
@@ -135,40 +152,47 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
     </div> : null}
     {row.unavailableReason && <p className="dtw-card-unavailable"><Icon name="info" />{row.unavailableReason}</p>}
     <footer className="dtw-card-actions">
-      <time className="dtw-card-updated" title="会话更新时间（DSH 目录提供，不等同于上次 AI 回复时间）" dateTime={row.session?.updatedAt && row.session.updatedAt > 0 ? new Date(row.session.updatedAt).toJSON() ?? undefined : undefined}>{formatUpdatedAt(row.session?.updatedAt ?? 0)}</time>
+      <div className="dtw-card-info">
+        <time className="dtw-card-updated" title="会话更新时间（DSH 目录提供，不等同于上次 AI 回复时间）" dateTime={row.session?.updatedAt && row.session.updatedAt > 0 ? new Date(row.session.updatedAt).toJSON() ?? undefined : undefined}>{formatUpdatedAt(row.session?.updatedAt ?? 0)}</time>
+        <span className="dtw-source"><span className="dtw-sr-only">关注来源：</span>{row.entry.source === 'sidechat' ? '侧聊自动纳入' : row.entry.source === 'auto' ? '自动纳入' : '手动关注'}</span>
+      </div>
       <button type="button" className="dtw-button dtw-card-open" disabled={disabled || opening || !!row.unavailableReason} onClick={onOpen} aria-label={`打开对话：${row.title}`} title={row.unavailableReason || (editing ? '先保存或取消备注' : '返回原生会话页面')}><Icon name="arrow" />{opening ? '正在打开…' : '打开对话'}</button>
       <details className="dtw-card-menu" ref={menu} data-placement={above ? 'above' : 'below'} onToggle={event => {
-        const open = event.currentTarget.open
-        setMenuOpen(open)
-        if (!open) setMoveChoice(undefined)
-        if (open && menuTrigger.current) {
-          const rect = menuTrigger.current.getBoundingClientRect()
-          const bounds = menu.current?.closest('.dtw-column-body')?.getBoundingClientRect()
-          const bottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight)
-          const top = Math.max(0, bounds?.top ?? 0)
-          const panel = menu.current?.querySelector<HTMLElement>('.dtw-card-menu-panel')
-          const height = panel?.getBoundingClientRect().height ?? 260
-          setAbove(rect.bottom + height + 4 > bottom && rect.top - top > bottom - rect.bottom)
+        const element = event.currentTarget
+        if (event.target !== element) return
+        setMenuOpen(element.open)
+        if (!element.open) {
+          const extra = element.querySelector<HTMLDetailsElement>('.dtw-card-extra')
+          if (extra) extra.open = false
         }
       }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeMenu() }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(true) } }}>
         <summary ref={menuTrigger} className="dtw-icon-button" aria-label={`更多操作：${row.title}`} aria-disabled={disabled} tabIndex={disabled ? -1 : 0} onClick={event => { if (disabled) event.preventDefault() }} onKeyDown={event => { if (disabled && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }} title="复制、移动分类、修改会话名、备注、排序与取消关注"><Icon name="more" /></summary>
         <div className="dtw-card-menu-panel">
-          <div className="dtw-menu-move">
-            <label htmlFor={`${noteId}-move`}>移动到</label>
-            <select id={`${noteId}-move`} className="dtw-move-select" title={row.mirrored ? '同步展示，请在「我的关注」原卡片调整分类' : '调整人工分类'} value={moveTarget} disabled={disabled || row.mirrored} onChange={event => setMoveChoice(event.target.value as ColumnId)} aria-label={`调整分类：${row.title}`}>
-              {COLUMNS.filter(column => column.id !== currentColumn).map(column => <option key={column.id} value={column.id}>{column.title}</option>)}
-            </select>
-            <button type="button" disabled={moveDisabled} aria-label={`移到${moveTitle}：${row.title}`} onClick={() => menuAction(() => onMove(moveTarget))}>移动</button>
+          <div className="dtw-menu-move" role="group" aria-label="移动到">
+            <span>移动到</span>
+            {COLUMNS.filter(column => column.id !== row.entry.columnId).map(column => <button key={column.id} type="button" disabled={moveDisabled} aria-label={`移到${column.title}：${row.title}`} title={row.mirrored ? '请在「我的关注」原卡片移动' : undefined} onClick={() => menuAction(() => onMove(column.id))}>{column.title}</button>)}
           </div>
-          <span className="dtw-menu-source">来源：{row.entry.source === 'sidechat' ? '侧聊自动纳入' : row.entry.source === 'auto' ? '自动纳入' : '手动关注'}</span>
-          <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(false) })} aria-label={`复制 Session ID：${row.title}`}><Icon name="copy" />复制 Session ID</button>
-          <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(true) })} aria-label={`复制名称和 ID：${row.title}`}><Icon name="copy" />复制名称和 ID</button>
-          <button type="button" disabled={disabled || opening || !!row.unavailableReason || row.entry.source === 'sidechat' || !!row.session?.sidechat} onClick={() => menuAction(onRename)} aria-label={`修改会话名：${row.title}`}><Icon name="edit" />修改会话名</button>
-          {!row.mirrored && <button type="button" disabled={disabled} onClick={editNote} aria-label={`${row.entry.note ? '编辑' : '添加'}备注：${row.title}`}><Icon name="edit" />{row.entry.note ? '编辑备注' : '添加备注'}</button>}
-          <button type="button" disabled={disabled || index <= 0} onClick={() => menuAction(() => onMove(row.entry.columnId, sortableRows[index - 1]?.entry.sessionId))} aria-label={`上移：${row.title}`}><Icon name="up" />上移</button>
-          <button type="button" disabled={disabled || index < 0 || index >= sortableRows.length - 1} onClick={() => menuAction(() => onMove(row.entry.columnId, sortableRows[index + 2]?.entry.sessionId))} aria-label={`下移：${row.title}`}><Icon name="down" />下移</button>
-          {onIdeaArchive && !row.mirrored && <button type="button" disabled={disabled || opening || !!row.unavailableReason} onClick={() => menuAction(onIdeaArchive)} title="将当前对话文字交给 AI 生成摘要，确认后保存并归档"><Icon name="folder" />记到点子并归档</button>}
+          {!row.mirrored && <div className="dtw-menu-move dtw-menu-order" role="group" aria-label="组内排序">
+            <span>{row.entry.pinned ? '置顶区排序' : '组内排序'}</span>
+            <button type="button" className="dtw-pin-action" disabled={disabled || !range} aria-label={`${cardActions[pinAction]}：${row.title}`} onClick={() => menuAction(() => onOrder(pinAction))}>{cardActions[pinAction]}</button>
+            {(['top', 'up', 'down', 'bottom'] as const).map(action => <button key={action} type="button"
+              disabled={disabled || !range || (action === 'up' || action === 'top' ? range.first === row : range.last === row)}
+              aria-label={`${cardActions[action]}：${row.title}`} title={cardActions[action]}
+              onClick={() => menuAction(() => onOrder(action))}>{action === 'top' ? '顶部' : action === 'bottom' ? '底部' : cardActions[action]}</button>)}
+          </div>}
+          <div className="dtw-menu-copy">
+            <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(false) })} aria-label={`复制 Session ID：${row.title}`}><Icon name="copy" />复制 ID</button>
+            <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(true) })} aria-label={`复制名称和 ID：${row.title}`}><Icon name="copy" />复制名称和 ID</button>
+          </div>
+          {onIdeaArchive && !row.mirrored && <button type="button" disabled={disabled || opening || !!row.unavailableReason} onClick={() => menuAction(onIdeaArchive)} title="将当前对话文字交给 AI 生成摘要，确认后保存并归档"><Icon name="folder" />存为随记并归档</button>}
           <button type="button" disabled={disabled || opening || !!row.unavailableReason || !onArchive} onClick={() => menuAction(() => onArchive?.())} aria-label={`归档会话：${row.title}`} title="调用 DSH 原生归档；运行中的活动不会被强制停止"><Icon name="folder" />归档会话</button>
+          <details className="dtw-card-extra"><summary>{row.mirrored ? '改名' : '备注与改名'}</summary>
+            {!row.mirrored && <button type="button" disabled={disabled} onClick={editNote} aria-label={`${row.entry.note ? '编辑' : '添加'}备注：${row.title}`}><Icon name="edit" />{row.entry.note ? '编辑备注' : '添加备注'}</button>}
+            <button type="button" disabled={disabled || opening || !!row.unavailableReason || row.entry.source === 'sidechat' || !!row.session?.sidechat} onClick={() => menuAction(onRename)} aria-label={`修改会话名：${row.title}`}><Icon name="edit" />修改会话名</button>
+            {onSuggestTitle && <button type="button" disabled={disabled || opening || !!row.unavailableReason || row.entry.source === 'sidechat' || !!row.session?.sidechat || !!row.session?.subagent} onClick={() => menuAction(onSuggestTitle)} aria-label={`AI 智能重命名：${row.title}`}><Icon name="edit" />AI 智能重命名</button>}
+            {onBatchTitle && <button type="button" disabled={disabled || opening} onClick={() => menuAction(onBatchTitle)}><Icon name="edit" />批量智能重命名</button>}
+            {onUndoTitle && <button type="button" disabled={disabled || opening || !!row.unavailableReason} onClick={() => menuAction(onUndoTitle)}><Icon name="edit" />撤销智能重命名</button>}
+          </details>
           <button type="button" className="dtw-menu-danger" disabled={disabled} onClick={() => menuAction(onUnfollow)} aria-label={`取消关注：${row.title}`}><Icon name="close" />取消关注</button>
         </div>
       </details>

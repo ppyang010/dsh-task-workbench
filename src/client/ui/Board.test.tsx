@@ -14,30 +14,38 @@ const client = (values: Partial<ClientState> = {}): ClientState => ({ board: ini
 function markup(state: ClientState): string {
   const controller: BoardControllerFace = {
     subscribe: () => () => {}, getSnapshot: () => state,
+    titleModel: async () => ({ provider: 'mock', model: 'mock' }), suggestTitle: async () => { throw new Error('仅打开卡片不得生成标题') },
     refresh: async () => {}, command: async () => true, openSession: async () => true, renameSession: async () => true, clearError: () => {},
   }
   const groupOrder: GroupOrderControllerFace = { subscribe: () => () => {}, getSnapshot: () => ({ data: initialGroupOrder(), loaded: true, loading: false, saving: false }), refresh: async () => {}, reorder: async () => true, clearError: () => {} }
   return renderToStaticMarkup(createElement(MyFocusBoard, { controller, groupOrder }))
 }
 
-test('精简卡片将分类和来源收进菜单，状态位于标题右侧并保留打开与空闲状态', () => {
+test('精简卡片将分类收进菜单并在时间旁显示来源，状态位于标题右侧并保留打开与空闲状态', () => {
   const html = markup(client({ board: { ...initialState(), entries: [entry('a', { source: 'auto', note: '备注内容' })] }, sessions: [session('a')] }))
   const card = html.match(/<article[\s\S]*?<\/article>/)?.[0] ?? ''
   const menu = card.slice(card.indexOf('<details'))
-  assert.match(menu, /移动到<\/label><select/)
-  assert.match(menu, /<option value="later" selected="">暂时搁置<\/option>/)
-  assert.doesNotMatch(menu, /<option value="focus"/)
+  assert.match(menu, /role="group" aria-label="移动到"/)
+  assert.match(menu, /aria-label="移到阶段完成：会话 a"/)
+  assert.doesNotMatch(menu, /<select|aria-label="移到我的关注：会话 a"/)
   assert.match(menu, /aria-label="移到暂时搁置：会话 a"/)
   assert.match(menu, /取消关注/)
   assert.equal((card.match(/aria-label="取消关注：会话 a"/g) ?? []).length, 1)
   assert.doesNotMatch(card, /dtw-card-unfollow/)
   assert.match(html, />多选<\/button>/)
-  assert.match(menu, /来源：自动纳入/)
+  assert.doesNotMatch(menu, /关注来源|自动纳入/)
+  assert.match(card, /<\/time><span class="dtw-source"><span class="dtw-sr-only">关注来源：<\/span>自动纳入<\/span>/)
   assert.match(menu, /复制 Session ID/)
   assert.match(menu, /复制名称和 ID/)
-  assert.doesNotMatch(card.slice(0, card.indexOf('<details')), /<select|dtw-source/)
+  const [primary, extra] = menu.split('<details class="dtw-card-extra">')
+  assert.match(primary, /aria-label="复制 Session ID：会话 a"/)
+  assert.match(primary, /aria-label="复制名称和 ID：会话 a"/)
+  assert.doesNotMatch(primary, /aria-label="编辑备注：会话 a"/)
+  assert.match(extra, /aria-label="编辑备注：会话 a"/)
+  assert.match(extra, /aria-label="AI 智能重命名：会话 a"/)
+  assert.doesNotMatch(card.slice(0, card.indexOf('<details')), /<select/)
   assert.match(card, /class="dtw-card-head">[\s\S]*?<\/h3><span class="dtw-status dtw-status-idle"/)
-  assert.match(card, /<footer class="dtw-card-actions"><time class="dtw-card-updated"/)
+  assert.match(card, /<footer class="dtw-card-actions"><div class="dtw-card-info"><time class="dtw-card-updated"/)
   assert.match(card, /不等同于上次 AI 回复时间/)
   assert.doesNotMatch(card, /dtw-card-meta/)
   assert.equal((card.match(/<time/g) ?? []).length, 1)
@@ -48,14 +56,14 @@ test('精简卡片将分类和来源收进菜单，状态位于标题右侧并�
   assert.match(card, /data-dtw-status="idle"/)
 })
 
-test('等我处理默认移到搁置，搁置默认移回我的关注，同步卡片的移动控件禁用', () => {
+test('等我处理可直接移到搁置，搁置可直接移回我的关注，同步卡片的移动控件禁用', () => {
   const html = markup(client({
     board: { ...initialState(), entries: [entry('waiting', { columnId: 'waiting' }), entry('later', { columnId: 'later' }), entry('running')] },
     sessions: [session('waiting'), session('later'), session('running', { status: 'running' })],
   }))
   const cards = html.match(/<article[\s\S]*?<\/article>/g) ?? []
-  assert.match(cards.find(card => card.includes('data-dtw-session="waiting"')) ?? '', /<option value="later" selected="">/)
-  assert.match(cards.find(card => card.includes('data-dtw-session="later"')) ?? '', /<option value="focus" selected="">/)
+  assert.match(cards.find(card => card.includes('data-dtw-session="waiting"')) ?? '', /aria-label="移到暂时搁置：会话 waiting"/)
+  assert.match(cards.find(card => card.includes('data-dtw-session="later"')) ?? '', /aria-label="移到我的关注：会话 later"/)
   assert.match(cards.find(card => card.includes('data-dtw-mirrored="true"')) ?? '', /disabled="" aria-label="移到暂时搁置：会话 running"/)
 })
 
@@ -259,7 +267,7 @@ test('保存与加载期间，提交、分类、备注和刷新按钮均显式�
     const html = markup(client({ ...flags, board: { ...initialState(), entries: [entry('a')] }, sessions: [session('a')] }))
     assert.doesNotMatch(html, /role="switch"/)
     assert.match(html, /aria-label="打开工作台设置"/)
-    assert.match(html, /class="dtw-move-select"[^>]*disabled=""/)
+    assert.match(html, /disabled="" aria-label="移到/)
     assert.match(html, /disabled=""[^>]*aria-label="添加备注/)
     assert.match(html, /aria-label="刷新看板"/)
     assert.match(html, /class="dtw-icon-button dtw-refresh"[^>]*disabled=""/)

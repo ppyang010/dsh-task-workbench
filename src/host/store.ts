@@ -1,4 +1,4 @@
-import { DOMAIN_NAME, commandSchema, initialState, stateSchema, type BoardState, type Command, type ModelSelection } from '../shared/model.ts'
+import { DOMAIN_NAME, commandSchema, initialState, stateSchema, type BoardState, type Command, type ModelSelection, type WatchEntry } from '../shared/model.ts'
 
 export class WorkbenchError extends Error {
   constructor(public code: string, message: string) { super(message) }
@@ -56,6 +56,55 @@ export class WatchStore {
   }
   private apply(draft: BoardState, request: Command, allowedIds?: ReadonlySet<string>): void {
     const now = this.clock()
+    if (request.type === 'orderCards') {
+      if (draft.revision !== request.expectedRevision) throw new WorkbenchError('position_conflict', '看板有更新，请刷新后重新排序')
+      const { action, members } = request
+      const selected = new Set(request.sessionIds)
+      const owners = new Map(members.map(m => [m.sessionId, m.workspaceId]))
+      if (owners.size !== members.length || ((action === 'up' || action === 'down') && selected.size !== 1)) {
+        throw new WorkbenchError('invalid_input', '排序范围无效')
+      }
+      // 只替换同一分类、工作区和置顶状态的原有槽位。按看板顺序收集，忽略勾选先后。
+      const groups = new Map<string, number[]>()
+      let matched = 0
+      draft.entries.forEach((entry, index) => {
+        if (!owners.has(entry.sessionId) || entry.columnId === 'completed') return
+        if (selected.has(entry.sessionId)) matched++
+        const key = JSON.stringify([entry.columnId, owners.get(entry.sessionId), !!entry.pinned])
+        const indices = groups.get(key) ?? []
+        indices.push(index)
+        groups.set(key, indices)
+      })
+      if (matched !== selected.size) throw new WorkbenchError('position_conflict', '所选卡片已变更，请重新选择')
+      for (const indices of groups.values()) {
+        const entries = indices.map(index => draft.entries[index])
+        const chosen = entries.filter(entry => selected.has(entry.sessionId))
+        if (!chosen.length) continue
+        if (action === 'pin' || action === 'unpin') {
+          for (const entry of chosen) {
+            if (action === 'pin') entry.pinned = true
+            else delete entry.pinned
+          }
+          continue
+        }
+        const rest = entries.filter(entry => !selected.has(entry.sessionId))
+        const at = entries.indexOf(chosen[0])
+        const target = action === 'top' ? 0 : action === 'bottom' ? rest.length : Math.max(0, at + (action === 'up' ? -1 : 1))
+        rest.splice(target, 0, ...chosen)
+        indices.forEach((index, i) => { draft.entries[index] = rest[i] })
+      }
+      return
+    }
+    if (request.type === 'titleOptions') { draft.titleOptions = request.value; return }
+    if (request.type === 'titleHistory') {
+      const { record, remove } = request
+      const history = draft.titleHistory ?? []
+      const current = history.find(item => item.sessionId === record.sessionId)
+      if (remove && (current?.applied !== record.applied || current.previous !== record.previous)) return
+      draft.titleHistory = history.filter(item => item.sessionId !== record.sessionId)
+      if (!remove) draft.titleHistory = [...draft.titleHistory.slice(-19999), record]
+      return
+    }
     if (request.type === 'unfollowMany') {
       // 同一草稿内处理并只保存一次；已取消项跳过，避免部分成功。
       for (const sessionId of new Set(request.sessionIds)) {
@@ -78,9 +127,12 @@ export class WatchStore {
       for (const sessionId of ids) {
         if (draft.entries.some(entry => entry.sessionId === sessionId)) continue
         const removed = draft.removedEntries.find(item => item.entry.sessionId === sessionId)
-        draft.entries.push(removed
+        const added: WatchEntry = removed
           ? { ...removed.entry, columnId: request.columnId, updatedAt: now, version: removed.entry.version + 1 }
-          : { sessionId, columnId: request.columnId, note: '', source: 'manual', addedAt: now, updatedAt: now, version: 1 })
+          : { sessionId, columnId: request.columnId, note: '', source: 'manual', addedAt: now, updatedAt: now, version: 1 }
+        if (added.columnId === 'completed') added.stageCompletedAt = removed?.entry.stageCompletedAt ?? now
+        else delete added.stageCompletedAt
+        draft.entries.push(added)
         draft.removedEntries = draft.removedEntries.filter(item => item.entry.sessionId !== sessionId)
       }
       return
@@ -127,7 +179,13 @@ export class WatchStore {
     const anchor = request.beforeSessionId ? draft.entries.find(entry => entry.sessionId === request.beforeSessionId) : undefined
     if (request.beforeSessionId && (!anchor || anchor.columnId !== request.columnId)) throw new WorkbenchError('position_conflict', '目标卡片的位置已变更，请刷新后重新移动')
     draft.entries = draft.entries.filter(item => item !== entry)
-    if (entry.columnId !== request.columnId) { entry.columnId = request.columnId; entry.version += 1; entry.updatedAt = now }
+    if (entry.columnId !== request.columnId) {
+      entry.columnId = request.columnId
+      if (entry.columnId === 'completed') entry.stageCompletedAt = now
+      else delete entry.stageCompletedAt
+      entry.version += 1
+      entry.updatedAt = now
+    }
     const at = anchor ? draft.entries.findIndex(item => item.sessionId === anchor.sessionId) : -1
     if (at < 0) draft.entries.push(entry)
     else draft.entries.splice(at, 0, entry)
