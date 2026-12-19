@@ -9,6 +9,26 @@ export function StatusBadge({ status, waitingLabel }: { status: RuntimeStatus; w
 }
 
 export interface NoteDraft { text: string; expectedVersion: number }
+type SessionActions = Pick<SessionCardProps, 'onRename' | 'onSuggestTitle' | 'onBatchTitle' | 'onUndoTitle' | 'onArchive' | 'onIdeaArchive'>
+
+export function SessionOperations({ title, unavailable, sidechat, batchDisabled, editNote, hasNote, run,
+  onArchive, onIdeaArchive, onRename, onSuggestTitle, onBatchTitle, onUndoTitle }: SessionActions & {
+  title: string; unavailable: boolean; sidechat: boolean; batchDisabled: boolean
+  editNote?(): void; hasNote?: boolean; run(action: () => void): void
+}) {
+  return <>
+    {onIdeaArchive && <button type="button" disabled={unavailable} onClick={() => run(onIdeaArchive)} title="将当前对话文字交给 AI 生成摘要，确认后保存并归档"><Icon name="folder" />存为随记并归档</button>}
+    <button type="button" disabled={unavailable || !onArchive} onClick={() => run(() => onArchive?.())} aria-label={`归档会话：${title}`} title="调用 DSH 原生归档；运行中的活动不会被强制停止"><Icon name="folder" />归档会话</button>
+    <details className="dtw-card-extra"><summary>{editNote ? '备注与改名' : '改名'}</summary>
+      {editNote && <button type="button" disabled={batchDisabled} onClick={editNote} aria-label={`${hasNote ? '编辑' : '添加'}备注：${title}`}><Icon name="edit" />{hasNote ? '编辑备注' : '添加备注'}</button>}
+      <button type="button" disabled={unavailable || sidechat} onClick={() => run(onRename)} aria-label={`修改会话名：${title}`}><Icon name="edit" />修改会话名</button>
+      {onSuggestTitle && <button type="button" disabled={unavailable || sidechat} onClick={() => run(onSuggestTitle)} aria-label={`AI 智能重命名：${title}`}><Icon name="edit" />AI 智能重命名</button>}
+      {onBatchTitle && <button type="button" disabled={batchDisabled} onClick={() => run(onBatchTitle)}><Icon name="edit" />批量智能重命名</button>}
+      {onUndoTitle && <button type="button" disabled={unavailable} onClick={() => run(onUndoTitle)}><Icon name="edit" />撤销智能重命名</button>}
+    </details>
+  </>
+}
+
 export interface SessionCardProps {
   selecting?: boolean
   selected?: boolean
@@ -184,15 +204,11 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
             <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(false) })} aria-label={`复制 Session ID：${row.title}`}><Icon name="copy" />复制 ID</button>
             <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(true) })} aria-label={`复制名称和 ID：${row.title}`}><Icon name="copy" />复制名称和 ID</button>
           </div>
-          {onIdeaArchive && !row.mirrored && <button type="button" disabled={disabled || opening || !!row.unavailableReason} onClick={() => menuAction(onIdeaArchive)} title="将当前对话文字交给 AI 生成摘要，确认后保存并归档"><Icon name="folder" />存为随记并归档</button>}
-          <button type="button" disabled={disabled || opening || !!row.unavailableReason || !onArchive} onClick={() => menuAction(() => onArchive?.())} aria-label={`归档会话：${row.title}`} title="调用 DSH 原生归档；运行中的活动不会被强制停止"><Icon name="folder" />归档会话</button>
-          <details className="dtw-card-extra"><summary>{row.mirrored ? '改名' : '备注与改名'}</summary>
-            {!row.mirrored && <button type="button" disabled={disabled} onClick={editNote} aria-label={`${row.entry.note ? '编辑' : '添加'}备注：${row.title}`}><Icon name="edit" />{row.entry.note ? '编辑备注' : '添加备注'}</button>}
-            <button type="button" disabled={disabled || opening || !!row.unavailableReason || row.entry.source === 'sidechat' || !!row.session?.sidechat} onClick={() => menuAction(onRename)} aria-label={`修改会话名：${row.title}`}><Icon name="edit" />修改会话名</button>
-            {onSuggestTitle && <button type="button" disabled={disabled || opening || !!row.unavailableReason || row.entry.source === 'sidechat' || !!row.session?.sidechat || !!row.session?.subagent} onClick={() => menuAction(onSuggestTitle)} aria-label={`AI 智能重命名：${row.title}`}><Icon name="edit" />AI 智能重命名</button>}
-            {onBatchTitle && <button type="button" disabled={disabled || opening} onClick={() => menuAction(onBatchTitle)}><Icon name="edit" />批量智能重命名</button>}
-            {onUndoTitle && <button type="button" disabled={disabled || opening || !!row.unavailableReason} onClick={() => menuAction(onUndoTitle)}><Icon name="edit" />撤销智能重命名</button>}
-          </details>
+          <SessionOperations title={row.title} run={menuAction} unavailable={disabled || opening || !!row.unavailableReason}
+            sidechat={row.entry.source === 'sidechat' || !!row.session?.sidechat} batchDisabled={disabled || opening}
+            editNote={row.mirrored ? undefined : editNote} hasNote={!!row.entry.note} onRename={onRename}
+            onSuggestTitle={row.session?.subagent ? undefined : onSuggestTitle} onBatchTitle={onBatchTitle} onUndoTitle={onUndoTitle}
+            onArchive={onArchive} onIdeaArchive={row.mirrored ? undefined : onIdeaArchive} />
           <button type="button" className="dtw-menu-danger" disabled={disabled} onClick={() => menuAction(onUnfollow)} aria-label={`取消关注：${row.title}`}><Icon name="close" />取消关注</button>
         </div>
       </details>

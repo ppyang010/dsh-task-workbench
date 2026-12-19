@@ -13,6 +13,7 @@ import { openSummaryTasks } from './summary-tasks.ts'
 import { createIdeaCaptureTool, IDEA_CAPTURE_GUIDANCE } from './idea-capture-tool.ts'
 import { openGroupOrderStore } from './group-order-store.ts'
 import { GroupOrderRemote } from './group-order-remote.ts'
+import { openRecent } from './recent.ts'
 import { isSidechat } from '../shared/sidechat.ts'
 
 export const name = 'ppyang010-task-workbench'
@@ -20,7 +21,9 @@ export const inject = ['storageDomain', 'sessionQuery', 'workspaceRegistry']
 
 /** 关注数据通过宿主认证 RPC 通道访问，不注册额外 HTTP 路由。 */
 class WorkbenchRemote extends TypertRemoteService {
-  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions }) { super(ctx, RPC_NAMESPACE) }
+  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions; recent: ReturnType<typeof openRecent> }) { super(ctx, RPC_NAMESPACE) }
+  @Remote('recent')
+  async recent(request: unknown) { return this.respond(async () => (await this.workbench.recent).run(request)) }
   @Remote('titleModel')
   async titleModel() { return this.respond(async () => this.workbench.titles.model()) }
   @Remote({ name: 'allowDirectTitle', resources: { session: value => directTitleRequest.parse(value).sessionId } })
@@ -85,7 +88,9 @@ export function apply(ctx: any): void {
     },
   } as HostServices))
   void ready.catch(() => { ctx.logger?.warn('我的关注初始化失败，未重置已有数据') })
-  ctx.plugin(WorkbenchRemote, { ready, titles })
+  const recent = openRecent(ctx.get('storageDomain'), () => ctx.get('workspaceRegistry').archivedSessionIds)
+  void recent.catch(() => ctx.logger?.warn('最近会话存储暂不可用'))
+  ctx.plugin(WorkbenchRemote, { ready, titles, recent })
   const openedIdeas = openConfiguredIdeasStore(ctx.get('storageDomain'))
   const ideasReady = openedIdeas.then(({ store }) => store)
   void ideasReady.catch(() => { ctx.logger?.warn('独立随记库初始化失败，未重置已有数据') })
@@ -110,6 +115,7 @@ export function apply(ctx: any): void {
   ctx.effect(() => async () => {
     stopped = true
     await stopWatching?.()
+    try { await (await recent).close() } catch { /* 独立存储不可用时继续释放其余服务。 */ }
     try { await (await openedGroupOrder).close() } catch { /* 分组顺序初始化失败，不覆盖其他数据。 */ }
     try { await (await openedSummaries).close() } catch { /* 初始化失败已记录。 */ }
     try { await (await openedIdeas).close() } catch { /* 独立随记库初始化失败，不覆盖原数据。 */ }

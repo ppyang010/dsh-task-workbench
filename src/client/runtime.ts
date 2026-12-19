@@ -13,6 +13,7 @@ export interface WorkspaceList { items: readonly WorkspaceRow[]; archivedSession
 export interface UiStatus { running?: boolean; pendingInteraction?: { kind?: string }; completionUnread?: boolean }
 export interface RuntimeContext { get(name: string): any }
 export interface RuntimeFace {
+  currentSession?(): string | undefined
   snapshot(): RuntimeSnapshot
   subscribe(listener: () => void): () => void
   refresh(): Promise<void>
@@ -74,11 +75,15 @@ export function createRuntime(ctx: RuntimeContext): RuntimeFace {
   const workspaces = ctx.get('workspaces') as { list: Source<WorkspaceList> }
   const ui = ctx.get('uiSession') as { sessionStatus: Source<Map<string, UiStatus>> }
   const connection = ctx.get('connection') as { state: Source<string | undefined> }
-  const navigation = ctx.get('uiWorkspace') as { openSession(id: string): Promise<void> | void }
+  const navigation = ctx.get('uiWorkspace') as { openSession(id: string): Promise<void> | void; selection?: Source<{sessionId?: string}> }
+  const panel = ctx.get('layout')?.panelInfo as Source<{ activePanelId: string | null }> | undefined
   return {
+    currentSession: () => panel?.getSnapshot().activePanelId ? undefined : navigation.selection?.getSnapshot().sessionId,
     snapshot: () => deriveSessions(sessions.list.getSnapshot(), workspaces.list.getSnapshot(), ui.sessionStatus.getSnapshot(), connection.state.getSnapshot() === 'connected'),
     subscribe: listener => {
       const disposers = [sessions.list, workspaces.list, ui.sessionStatus, connection.state].map(source => source.subscribe(listener))
+      if (navigation.selection) disposers.push(navigation.selection.subscribe(listener))
+      if (panel) disposers.push(panel.subscribe(listener))
       return () => { for (const dispose of disposers) dispose() }
     },
     refresh: async () => { await sessions.refresh() },

@@ -19,28 +19,28 @@ export function TitleSettings({ value = defaultTitleOptions, disabled, command }
   </section>
 }
 
-export function titleBlocked(state: ClientState, id: string, trigger?: Trigger) {
+export function titleBlocked(state: ClientState, id: string, trigger?: Trigger, recent = false) {
   const row = state.sessions.find(item => item.id === id)
   const entry = state.board.entries.find(item => item.sessionId === id)
   if (!state.connected || !state.runtimeReady) return '会话目录未连接'
-  if (!entry || !row?.openable || row.missing || row.archived) return '已移除、已归档或不可用'
-  if (entry.source === 'sidechat' || row.sidechat || row.subagent) return '侧聊或子代理不可改名'
-  if (trigger && (entry.columnId !== trigger || !state.board.titleOptions?.[trigger])) return '触发条件已变化'
+  if ((!entry && !(recent && !trigger && state.recent?.visits.some(v => v.id === id))) || !row?.openable || row.missing || row.archived) return '已移除、已归档或不可用'
+  if (entry?.source === 'sidechat' || row.sidechat || row.subagent) return '侧聊或子代理不可改名'
+  if (trigger && (entry?.columnId !== trigger || !state.board.titleOptions?.[trigger])) return '触发条件已变化'
   if (trigger && ['running', 'waiting', 'unknown'].includes(row.status)) return '会话尚未空闲'
   return ''
 }
-export function titleRows(state: ClientState, ids: string[], trigger?: Trigger) {
+export function titleRows(state: ClientState, ids: string[], trigger?: Trigger, recentId?: string) {
   return [...new Set(ids)].map(id => {
     const row = state.sessions.find(item => item.id === id)
-    const blocked = titleBlocked(state, id, trigger)
-    return { id, original: row?.title ?? '', workspace: row?.workspaceTitle ?? '', draft: '', checked: !blocked, blocked, status: blocked, saved: false, restored: false }
+    const blocked = titleBlocked(state, id, trigger, !!recentId)
+    return { id, original: row?.title ?? '', workspace: row?.workspaceTitle ?? '', draft: '', checked: !blocked && (!recentId || recentId === id), blocked, status: blocked, saved: false, restored: false }
   })
 }
 type Row = ReturnType<typeof titleRows>[number]
-export function TitleBatch({ controller, ids, trigger, hidden, onClose }: {
-  controller: BoardControllerFace; ids: string[]; trigger?: Trigger; hidden: string[]; onClose(): void
+export function TitleBatch({ controller, ids, trigger, hidden, recentId, onClose }: {
+  controller: BoardControllerFace; ids: string[]; trigger?: Trigger; hidden: string[]; recentId?: string; onClose(): void
 }) {
-  const [rows, setRows] = useState(() => titleRows(controller.getSnapshot(), ids, trigger))
+  const [rows, setRows] = useState(() => titleRows(controller.getSnapshot(), ids, trigger, recentId))
   const [model, setModel] = useState<ModelSelection>()
   const [progress, setProgress] = useState('')
   const [warning, setWarning] = useState('')
@@ -67,7 +67,7 @@ export function TitleBatch({ controller, ids, trigger, hidden, onClose }: {
         if (job.signal.aborted) break
         setProgress(`${mode === 'generate' ? '生成' : mode === 'save' ? '保存' : '撤销'} ${index + 1}/${work.length}`)
         const state = controller.getSnapshot()
-        const reason = titleBlocked(state, row.id, auto)
+        const reason = titleBlocked(state, row.id, auto, !!recentId)
         const expected = mode === 'undo' ? row.draft : row.original
         if (reason || state.sessions.find(item => item.id === row.id)?.title !== expected) {
           update(row.id, { status: reason || '标题已变，未覆盖', checked: false }); continue
@@ -109,7 +109,8 @@ export function TitleBatch({ controller, ids, trigger, hidden, onClose }: {
     return () => { load.abort(); active.current?.abort() }
   }, [controller, trigger])
   const busy = !!progress
-  return <Dialog title={trigger ? '自动重命名' : '批量智能重命名'} description={`共 ${rows.length} 条，${hidden.length} 条在当前列表中隐藏。逐条发送可见问答给默认模型，长会话使用节选，可能消耗额度。保存后固定原生标题。`} busy={busy} onClose={() => { if (!active.current) onClose() }}>
+  const scope = recentId ? `最近会话共 ${rows.length} 条，请勾选要改名的会话。` : `共 ${rows.length} 条，${hidden.length} 条在当前列表中隐藏。`
+  return <Dialog title={trigger ? '自动重命名' : '批量智能重命名'} description={`${scope}逐条发送可见问答给默认模型，长会话使用节选，可能消耗额度。保存后固定原生标题。`} busy={busy} onClose={() => { if (!active.current) onClose() }}>
     <div className="dtw-title-list">
       <p role="status">{model && `${model.provider} / ${model.model} · `}{progress || `已选 ${selected.length} · 可保存 ${apply.length} · 已保存 ${rows.filter(r => r.saved).length}`}</p>
       {warning && <p role="alert">{warning}</p>}

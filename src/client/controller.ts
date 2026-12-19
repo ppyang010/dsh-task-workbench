@@ -2,6 +2,7 @@ import { RPC_NAMESPACE, initialState, stateSchema, sessionIdSchema, modelCatalog
 import type { RuntimeFace } from './runtime.ts'
 import { modelSelectionSchema, type ModelSelection } from '../shared/model.ts'
 import { titleResult } from '../shared/title.ts'
+import { recentSchema, type RecentRequest, type RecentControl } from '../shared/model.ts'
 
 export interface RemoteFace { call(channel: string, endpoint: string, payload: unknown, signal?: AbortSignal): Promise<any> }
 export class CatalogError extends Error {}
@@ -21,6 +22,25 @@ export class BoardController implements BoardControllerFace {
   private active = 0
   private inflight?: Promise<void>
   private pending = new Set<AbortController>()
+  private currentId?: string
+  private firstSnapshot = true
+  private recentQueue = Promise.resolve()
+  private syncRecent(request: RecentRequest) {
+    this.recentQueue = this.recentQueue.then(async () => {
+      if (this.stopped) return
+      const abort = new AbortController()
+      this.pending.add(abort)
+      try {
+        const reply = await this.rpc.call('/api', `${RPC_NAMESPACE}/recent`, { args: { request } }, AbortSignal.any([abort.signal, AbortSignal.timeout(6000)]))
+        if (!reply?.ok || !reply.value?.ok) throw new Error('最近会话不可用')
+        this.patch({ recent: recentSchema.parse(reply.value.value), recentError: false })
+      } catch {
+        this.patch({ recentError: true })
+      } finally { this.pending.delete(abort) }
+    })
+  }
+  collapseRecent = (collapsed: boolean) => this.syncRecent({ type: 'collapse', collapsed })
+  controlRecent = (request: RecentControl) => this.syncRecent(request)
   constructor(private rpc: RemoteFace, private runtime: RuntimeFace) {}
   getSnapshot = (): ClientState => this.state
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
@@ -31,12 +51,24 @@ export class BoardController implements BoardControllerFace {
   }
   private syncRuntime = (): void => {
     const next = this.runtime.snapshot()
-    const ids = new Set(next.sessions.map(session => session.id))
-    const missing: SessionView[] = this.state.board.entries.filter(entry => !ids.has(entry.sessionId)).map(entry => ({
+    const byId = new Map(next.sessions.map(session => [session.id, session]))
+    const missing: SessionView[] = this.state.board.entries.filter(entry => !byId.has(entry.sessionId)).map(entry => ({
       id: entry.sessionId, title: next.ready ? '原会话已不可用' : '会话资料待同步', workspaceId: '', workspaceTitle: '待同步',
       updatedAt: 0, status: 'unknown', archived: false, missing: next.ready && next.connected, subagent: false, openable: false,
     }))
     const reconnected = next.connected && !this.state.connected
+    if (this.runtime.currentSession && next.ready && next.connected) {
+      const id = this.runtime.currentSession()
+      const recent = this.state.recent?.visits
+      const newlyArchived = recent?.some(item => byId.get(item.id)?.archived && !this.state.sessions.some(s => s.id === item.id && s.archived))
+      const current = id ? byId.get(id) : undefined
+      if (!id) this.currentId = undefined
+      if (id && id !== this.currentId && current?.openable && !current.archived && !current.subagent) {
+        this.currentId = id
+        this.syncRecent({ type: 'visit', id, initial: this.firstSnapshot })
+      } else if (this.firstSnapshot || reconnected || newlyArchived) this.syncRecent({ type: 'read' })
+      this.firstSnapshot = false
+    }
     this.patch({ sessions: [...next.sessions, ...missing], connected: next.connected, runtimeReady: next.ready })
     if (reconnected) void this.refresh()
   }
@@ -48,7 +80,12 @@ export class BoardController implements BoardControllerFace {
     this.poll = setInterval(() => { if (this.active > 0 && globalThis.document?.visibilityState !== 'hidden' && this.state.connected && !this.state.saving) void this.refresh() }, 3000)
     return () => this.dispose()
   }
-  activate(): () => void { this.active += 1; void this.refresh(); return () => { this.active = Math.max(0, this.active - 1) } }
+  activate(): () => void {
+    this.active += 1
+    if (this.runtime.currentSession && this.state.connected) this.syncRecent({ type: 'read' })
+    void this.refresh()
+    return () => { this.active = Math.max(0, this.active - 1) }
+  }
   private async request(method: string, payload: unknown): Promise<BoardState> {
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), 12000)

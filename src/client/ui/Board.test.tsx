@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { initialState, type BoardControllerFace, type ClientState, type SessionView, type WatchEntry } from '../../shared/model.js'
 import { MyFocusBoard } from './Board.js'
+import { titleRows } from './TitleBatch.tsx'
 import { afterSessionId, formatUpdatedAt, getAddDisabledReason, getBoardRows, groupWorkspaces, groupWorkspaceId, orderWorkspaceGroups, groupOrderStillCurrent, matchesRow, matchesSession, uniqueSessions, workspaceOptions } from './board-helpers.js'
 import { initialGroupOrder, type GroupOrderControllerFace } from '../../shared/group-order.ts'
 
@@ -13,6 +14,7 @@ const session = (id: string, values: Partial<SessionView> = {}): SessionView => 
 const client = (values: Partial<ClientState> = {}): ClientState => ({ board: initialState(), sessions: [], loading: false, saving: false, connected: true, runtimeReady: true, ...values })
 function markup(state: ClientState): string {
   const controller: BoardControllerFace = {
+    ...(state.recent ? { controlRecent: () => {}, collapseRecent: () => {}, archiveSessions: async () => ({ items: [] }) } : {}),
     subscribe: () => () => {}, getSnapshot: () => state,
     titleModel: async () => ({ provider: 'mock', model: 'mock' }), suggestTitle: async () => { throw new Error('仅打开卡片不得生成标题') },
     refresh: async () => {}, command: async () => true, openSession: async () => true, renameSession: async () => true, clearError: () => {},
@@ -20,6 +22,30 @@ function markup(state: ClientState): string {
   const groupOrder: GroupOrderControllerFace = { subscribe: () => () => {}, getSnapshot: () => ({ data: initialGroupOrder(), loaded: true, loading: false, saving: false }), refresh: async () => {}, reorder: async () => true, clearError: () => {} }
   return renderToStaticMarkup(createElement(MyFocusBoard, { controller, groupOrder }))
 }
+
+test('最近菜单共用归档和改名操作，按历史显示撤销，排除看板分类排序和备注', () => {
+  const state = client({ sessions: [session('a'), session('b')], recent: {collapsed: false, visits: ['a','b'].map(id => ({id, at: 1}))} })
+  state.board.titleHistory = [{sessionId:'a', previous:'原名', applied:'会话 a'}]
+  state.board.entries = [entry('b')]
+  const [a,b] = markup(state).match(/<article[^>]*dtw-recent-card[\s\S]*?<\/article>/g) ?? []
+  assert.ok(a && b)
+  for (const card of [a,b]) {
+    for (const action of ['复制 ID','复制名称和 ID','修改会话名','AI 智能重命名','批量智能重命名','归档会话']) assert.ok(card.includes(action), action)
+    assert.doesNotMatch(card, /移动到|置顶|组内排序|备注/)
+  }
+  assert.match(a, /加入我的关注/); assert.match(a, /撤销智能重命名/)
+  assert.match(b, /取消关注/); assert.doesNotMatch(b, /撤销智能重命名/)
+})
+
+test('最近批量改名只预选当前会话，未关注仅在最近手动操作时可选', () => {
+  const state = client({ sessions: [session('a'), session('b'), session('c',{sidechat:true}),session('d')], recent: {collapsed:false, visits:[...'abc'].map(id=>({id,at:1}))} })
+  const rows = titleRows(state, [...'abcd'], undefined, 'b')
+  assert.deepEqual(rows.filter(r=>r.checked).map(r=>r.id), ['b'])
+  assert.deepEqual(rows.filter(r=>!r.blocked).map(r=>r.id), ['a','b'])
+  assert.ok(titleRows(state, ['a'])[0].blocked)
+  assert.ok(titleRows(state, ['a'], 'focus', 'a')[0].blocked)
+  assert.equal(state.board.entries.length, 0)
+})
 
 test('精简卡片将分类收进菜单并在时间旁显示来源，状态位于标题右侧并保留打开与空闲状态', () => {
   const html = markup(client({ board: { ...initialState(), entries: [entry('a', { source: 'auto', note: '备注内容' })] }, sessions: [session('a')] }))

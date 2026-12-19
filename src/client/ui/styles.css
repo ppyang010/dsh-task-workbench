@@ -121,6 +121,36 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .dtw-root .dtw-main { container-type: inline-size; container-name: dtw-panel; width: 100%; min-width: 0; min-height: 100%; height: 100%; margin: 0; padding: 16px; display: flex; flex-direction: column; }
 .dtw-root .dtw-header { margin-bottom: 12px; flex: 0 0 auto; }
+.dtw-root .dtw-recent, .dtw-root .dtw-column {
+  border: 1px solid var(--dtw-line); border-radius: 9px; background: var(--dtw-soft);
+}
+.dtw-root .dtw-recent { flex: none; min-width: 0; margin-bottom: 8px; padding: 2px 10px; }
+.dtw-root .dtw-recent .dtw-column-head { margin: 0 -2px; min-height: 24px; }
+.dtw-root .dtw-recent .dtw-recent-toggle { margin-left: auto; width: 24px; height: 24px; }
+.dtw-root .dtw-recent .dtw-recent-more { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-size: 12px; padding: 2px 4px; }
+.dtw-root .dtw-recent-more .dtw-icon { width: 13px; height: 13px; }
+.dtw-root .dtw-recent .dtw-recent-more + .dtw-recent-toggle { margin-left: 2px; }
+.dtw-root .dtw-recent p { color: var(--dtw-muted); font-size: 11px; padding-bottom: 4px; }
+/* 列间距加上相邻两列的边框和内边距，使三张卡片对齐下方各列的内容。 */
+.dtw-root .dtw-recent-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 32px; padding-bottom: 4px; }
+.dtw-root .dtw-recent-list[data-expanded="true"] { max-height: clamp(124px, 36dvh, 256px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.dtw-root .dtw-recent .dtw-recent-card { padding-block: 4px; }
+.dtw-root .dtw-recent-card .dtw-card-title.dtw-open-button { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.dtw-root .dtw-recent-card .dtw-card-actions { margin-top: 0; }
+.dtw-root .dtw-recent-card .dtw-card-info { flex-wrap: nowrap; white-space: nowrap; }
+.dtw-root .dtw-recent-card .dtw-card-updated { flex: none; }
+.dtw-root .dtw-recent-card .dtw-source { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dtw-root .dtw-recent-card .dtw-card-menu > button { width: 24px; height: 24px; }
+@container dtw-panel (740px <= width < 870px) {
+  .dtw-root .dtw-recent-card .dtw-card-actions { gap: 3px; }
+  .dtw-root .dtw-recent-card .dtw-card-open .dtw-icon { display: none; }
+}
+.dtw-root .dtw-card-menu .dtw-recent-menu:popover-open { position: fixed; inset: auto; display: grid; margin: 0; color: var(--dtw-text); }
+@container dtw-panel (width < 740px) {
+  .dtw-root .dtw-recent-list { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; }
+  .dtw-root .dtw-recent-list[data-expanded="true"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); scroll-snap-type: none; }
+  .dtw-root .dtw-recent-card { flex: 0 0 clamp(250px, 95%, 330px); scroll-snap-align: start; }
+}
 .dtw-root .dtw-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; margin-bottom: 10px; }
 .dtw-root .dtw-heading-group { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .dtw-root .dtw-heading-group h1 { flex: 0 0 auto; font-size: 18px; font-weight: 650; line-height: 1.45; letter-spacing: -.4px; }
@@ -194,7 +224,7 @@ body[data-ds-dark-theme] .dtw-root,
 
 /* 按工作台和列各自的实际宽度响应，顺序始终与卡片 DOM 顺序一致。 */
 .dtw-root .dtw-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; min-width: 0; min-height: 156px; flex: 1 1 0; grid-template-rows: minmax(0, 1fr); }
-.dtw-root .dtw-column { container: dtw-column / inline-size; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px; border: 1px solid var(--dtw-line); border-radius: 9px; background: var(--dtw-soft); overflow: visible; }
+.dtw-root .dtw-column { container: dtw-column / inline-size; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px; overflow: visible; }
 .dtw-root .dtw-column:has(.dtw-card-menu[open]) { z-index: 20; }
 .dtw-root .dtw-column-dropping { outline: 2px solid var(--dtw-accent); outline-offset: 1px; }
 .dtw-root .dtw-column-head { display: flex; align-items: center; gap: 6px; min-height: 26px; margin-bottom: 8px; flex: 0 0 auto; }
@@ -217,7 +247,8 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-column-collapsed .dtw-column-count { min-width: 22px; max-width: 100%; overflow-wrap: anywhere; }
 .dtw-root .dtw-cards { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; align-items: start; align-content: start; gap: 8px; min-width: 0; position: relative; }
 .dtw-root .dtw-card:focus { outline: 2px solid var(--dtw-accent); outline-offset: -2px; }
-.dtw-root .dtw-card { position: relative; min-width: 0; min-height: 0; padding: 7px 9px 6px; border: 1px solid var(--dtw-line); border-radius: 7px; background: var(--dtw-surface); box-shadow: var(--dtw-shadow); }
+.dtw-root .dtw-card { position: relative; min-width: 0; min-height: 0; border: 1px solid var(--dtw-line); border-radius: 7px; background: var(--dtw-surface); box-shadow: var(--dtw-shadow); }
+.dtw-root .dtw-card { padding: 7px 9px 6px; }
 .dtw-root .dtw-card[draggable="true"] { cursor: grab; }
 .dtw-root .dtw-card-dragging { opacity: .42; }
 .dtw-root .dtw-card:has(.dtw-card-menu[open]) { z-index: 10; }
@@ -334,7 +365,7 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-card-menu > summary:hover, .dtw-root .dtw-card-menu[open] > summary { background: var(--dtw-soft); color: var(--dtw-text); }
 .dtw-root .dtw-card-menu > summary .dtw-icon { width: 16px; height: 16px; }
 .dtw-root .dtw-card-menu-panel { position: absolute; z-index: 100; top: calc(100% + 4px); right: 0; display: grid; gap: 2px; width: 208px; max-width: calc(100vw - 32px); padding: 5px; background: var(--dtw-surface); border: 1px solid var(--dtw-line); border-radius: 7px; box-shadow: 0 7px 26px rgb(0 0 0 / 15%); }
-.dtw-root .dtw-card-menu:not([open]) .dtw-card-menu-panel { display: none; }
+.dtw-root .dtw-card-menu:not([open]) .dtw-card-menu-panel:not(:popover-open) { display: none; }
 .dtw-root .dtw-card-menu[data-placement="above"] .dtw-card-menu-panel, .dtw-root .dtw-card-menu-panel[data-placement="above"] { top: auto; bottom: calc(100% + 4px); }
 .dtw-root .dtw-menu-move { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 2px 2px 6px; border-bottom: 1px solid var(--dtw-line); }
 .dtw-root .dtw-menu-move > span { grid-column: 1 / -1; color: var(--dtw-muted); font-size: 11px; }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { BoardActionsMenu } from './BoardActionsMenu.tsx'
 import { CompletedDrawer } from './CompletedDrawer.tsx'
+import { RecentSessions, RecentSettings } from './RecentSessions.tsx'
 import { Dialog } from './Dialog.tsx'
 import { TitleDialog } from './TitleDialog.tsx'
 import { TitleBatch, TitleSettings, type Trigger } from './TitleBatch.tsx'
@@ -88,7 +89,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const [query, setQuery] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [status, setStatus] = useState('')
-  const [modal, setModal] = useState<Modal | { type: 'titles'; ids: string[]; trigger?: Trigger; hidden: string[] } | { type: 'undo-title'; record: TitleRecord } | null>(null)
+  const [modal, setModal] = useState<Modal | { type: 'titles'; ids: string[]; trigger?: Trigger; hidden: string[]; recentId?: string } | { type: 'undo-title'; record: TitleRecord } | null>(null)
   const history = useMemo(() => new Map(state.board.titleHistory?.map(item => [item.sessionId, item])), [state.board.titleHistory])
   const undoTitle = (id: string) => {
     const record = history.get(id)
@@ -310,6 +311,16 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     else if (next.size < BOARD_COLUMNS.length - 1) next.add(columnId)
     return next
   })
+  const addSessions = async (ids: string[], columnId: ColumnId) => {
+    const before = new Set(controller.getSnapshot().board.entries.map(e => e.sessionId))
+    const success = await command({ type: 'add', sessionIds: ids, columnId })
+    if (success) { revealColumn(columnId); ids.forEach(id => revealGroup(columnId, id)); setModal(null); setNotice(`已关注 ${ids.length} 条会话。`); setUndo(null) }
+    if (success && columnId === 'focus' && controller.getSnapshot().board.titleOptions?.focus) {
+      const added = ids.filter(id => !before.has(id))
+      if (added.length) setModal({ type: 'titles', ids: added, trigger: 'focus', hidden: [] })
+    }
+    return success
+  }
   const orderCards = async (action: CardAction, sessionIds: string[]) => {
     if (!state.runtimeReady || !sessionIds.length) return
     const ids = new Set(sessionIds)
@@ -457,6 +468,17 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       {state.connected && !state.runtimeReady && <div className="dtw-banner" role="status"><Icon name="refresh" /><p>会话目录正在同步，已有关注记录会继续保留。</p></div>}
       {error && <div className="dtw-banner dtw-banner-error" role="alert"><Icon name="warning" /><p>{error}</p><button type="button" className="dtw-icon-button" aria-label="关闭错误提示" onClick={() => { setLocalError(undefined); controller.clearError(); groupOrder?.clearError() }}><Icon name="close" /></button></div>}
       {(filtered || busy) && <div className="dtw-results" role="status"><span>{filtered ? `显示 ${visible.length} / ${homeRows.length} 条关注` : '正在同步保存…'}</span>{filtered && <button type="button" className="dtw-text-button" onClick={() => { setQuery(''); setWorkspace(''); setStatus('') }}>清除筛选</button>}</div>}
+      {controller.collapseRecent && controller.controlRecent && <RecentSessions control={controller.controlRecent} state={state} watched={watchedIds} disabled={selectionDisabled || selecting || !state.runtimeReady}
+        onUnfollow={unfollow} onNotice={message => { setNotice(message); setUndo(null) }}
+        onRename={session => { controller.clearError(); setLocalError(undefined); setModal({ type: 'rename', sessionId: session.id, title: session.title }) }}
+        onArchive={controller.archiveSessions ? session => showArchive([{id: session.id, title: session.title}]) : undefined}
+        onIdeaArchive={ideas && onViewIdea && controller.archiveSessions ? session => openSummary({sessionId: session.id, title: session.title.slice(0, 300)}) : undefined}
+        onSuggestTitle={controller.suggestTitle && controller.titleModel ? session => {
+          controller.clearError(); setLocalError(undefined); setModal({type: 'ai-rename', sessionId: session.id, title: session.title})
+        } : undefined}
+        onBatchTitle={controller.suggestTitle && controller.titleModel ? (recentId, ids) => setModal({type: 'titles', recentId, ids, hidden: []}) : undefined}
+        undoTitle={id => history.has(id) ? () => undoTitle(id) : undefined}
+        onOpen={openSession} onAdd={id => void addSessions([id], 'focus')} onCollapse={controller.collapseRecent} />}
       <section className="dtw-board" aria-label="关注会话分类看板" style={{ gridTemplateColumns: BOARD_COLUMNS.map(column => collapsedColumns.has(column.id) ? '44px' : 'minmax(0, 1fr)').join(' ') }}>
         {BOARD_COLUMNS.map(column => {
           const columnRows = grouped[column.id]
@@ -673,21 +695,13 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       onStart={() => { void startSummary({ sessionId: modal.target.sessionId, title: modal.target.title }, true) }}
       onFinish={async id => acceptSummaries(await ideas.finishSummary(id))}
       onClose={closeModal} onViewIdea={id => { setModal(null); onViewIdea(id) }} />}
-    {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={async (ids, columnId) => {
-      const before = new Set(controller.getSnapshot().board.entries.map(e => e.sessionId))
-      const success = await command({ type: 'add', sessionIds: ids, columnId })
-      if (success) { revealColumn(columnId); ids.forEach(id => revealGroup(columnId, id)); setModal(null); setNotice(`已关注 ${ids.length} 条会话。`); setUndo(null) }
-      if (success && columnId === 'focus' && controller.getSnapshot().board.titleOptions?.focus) {
-        const added = ids.filter(id => !before.has(id))
-        if (added.length) setModal({ type: 'titles', ids: added, trigger: 'focus', hidden: [] })
-      }
-      return success
-    }} />}
+    {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={addSessions} />}
     {modal?.type === 'settings' && <Dialog title="工作台设置" description="设置新会话默认模型、自动纳入、看板显示和聊天背景。" busy={busy} onClose={closeModal} className="dtw-dialog-settings">
       <div className="dtw-settings">
         <DefaultModelSettings selection={state.board.settings.defaultModelSelection} enabled={state.board.settings.lockDefaultModel}
           disabled={disabled} connected={state.connected} loadCatalog={controller.loadModelCatalog} command={command} />
         {controller.suggestTitle && <TitleSettings value={state.board.titleOptions} disabled={disabled} command={command} />}
+        {controller.controlRecent && <RecentSettings state={state} control={controller.controlRecent} />}
         <section>
           <strong>自动纳入</strong>
           <p>开启后，普通会话开始新一轮时加入「我的关注」，包括已有会话续聊。只打开查看不会纳入，也不会回扫历史；关闭时保留已有关注。</p>
@@ -777,7 +791,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
         }
       })() }}>{busy ? '正在保存…' : `确认取消 ${modal.ids.length} 条关注`}</button></footer>
     </Dialog>}
-    {modal?.type === 'titles' && <TitleBatch controller={controller} ids={modal.ids} trigger={modal.trigger} hidden={modal.hidden} onClose={closeModal} />}
+    {modal?.type === 'titles' && <TitleBatch controller={controller} ids={modal.ids} trigger={modal.trigger} recentId={modal.recentId} hidden={modal.hidden} onClose={closeModal} />}
     {modal?.type === 'undo-title' && <Dialog title="撤销智能重命名" description="仅在当前名称仍与上次保存一致时恢复。" busy={busy} onClose={closeModal}>
       <div className="dtw-rename-form"><p>{modal.record.applied} → {modal.record.previous}</p>{error && <p role="alert">{error}</p>}</div>
       <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>取消</button>

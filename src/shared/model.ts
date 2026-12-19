@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const VERSION = '0.26.0'
+export const VERSION = '0.30.0'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
@@ -126,7 +126,27 @@ export interface SessionView {
 }
 export const STATUS_LABELS: Record<RuntimeStatus, string> = { running: '运行中', waiting: '等待回应', unread: '完成未读', idle: '空闲', unknown: '状态未知' }
 export interface RuntimeSnapshot { sessions: SessionView[]; ready: boolean; connected: boolean }
+export const RECENT_LIMITS = { preview: 3, expanded: 12, stored: 30 } as const
+export const recentMinutes = [1, 3, 5, 10, 30, 0] as const
+const duration = z.literal(recentMinutes)
+// 未设到期时间表示普通三条，0 表示展开后永不自动收起。
+export const recentSchema = z.object({ collapsed: z.boolean(), minutes: duration.optional(), expandedUntil: z.number().int().nonnegative().optional(), visits: z.array(z.object({
+  id: sessionIdSchema, at: z.number().int().nonnegative(),
+}).strict()).max(RECENT_LIMITS.stored) }).strict()
+export const recentRequest = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('read') }).strict(),
+  z.object({ type: z.literal('visit'), id: sessionIdSchema, initial: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('collapse'), collapsed: z.boolean() }).strict(),
+  z.object({ type: z.literal('expand'), expanded: z.boolean() }).strict(),
+  z.object({ type: z.literal('activity') }).strict(),
+  z.object({ type: z.literal('duration'), minutes: duration }).strict(),
+])
+export type RecentState = z.infer<typeof recentSchema>
+export type RecentRequest = z.infer<typeof recentRequest>
+export type RecentControl = Extract<RecentRequest, { type: 'expand' | 'activity' | 'duration' | 'read' }>
 export interface ClientState {
+  recent?: RecentState
+  recentError?: boolean
   board: BoardState
   sessions: SessionView[]
   loading: boolean
@@ -138,6 +158,8 @@ export interface ClientState {
 export interface ArchiveItemResult { sessionId: string; title: string; ok: boolean; message: string }
 export interface ArchiveBatchResult { items: ArchiveItemResult[]; syncWarning?: string }
 export interface BoardControllerFace {
+  controlRecent?(request: RecentControl): void
+  collapseRecent?(collapsed: boolean): void
   loadModelCatalog?(signal: AbortSignal): Promise<ModelCatalog>
   unarchiveSession?(id: string): Promise<boolean>
   archiveSessions?(sessionIds: string[]): Promise<ArchiveBatchResult>
