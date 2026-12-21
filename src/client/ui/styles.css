@@ -310,6 +310,17 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-rename-form label { display: grid; gap: 8px; font-size: 13px; }
 .dtw-root .dtw-rename-form input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--dtw-line); border-radius: 7px; color: var(--dtw-text); background: var(--dtw-surface); font: inherit; }
 
+.dtw-root .dtw-chat-heading { margin: 10px 0; font-size: 15px; }
+.dtw-root :is(.dtw-avatars,.dtw-markers) .dtw-auto { justify-content: space-between; }
+.dtw-root .dtw-markers { display: grid; gap: 12px; }
+.dtw-root .dtw-markers label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
+.dtw-root .dtw-markers input[type=color] { width: 32px; height: 28px; padding: 2px; border: 1px solid var(--dtw-line); border-radius: 6px; background: var(--dtw-surface); cursor: pointer; }
+.dtw-root .dtw-avatar-options, .dtw-root .dtw-avatar-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dtw-root .dtw-avatar-options { gap: 12px 18px; font-size: 12px; }
+.dtw-root .dtw-avatar-picker { flex: 1 1 43%; min-width: min(100%, 168px); }
+.dtw-root .dtw-avatar-picker button { color: var(--dtw-accent); padding: 4px 0; font-size: 12px; }
+.dtw-root .dtw-avatar-options select { padding: 4px 6px; border-radius: 6px; background: var(--dtw-surface); color: var(--dtw-text); border: 1px solid var(--dtw-line); }
+
 .dtw-outline {
   --outline-soft: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
   --outline-accent: var(--dsw-alias-brand-primary);

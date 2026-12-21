@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const VERSION = '0.33.1'
+export const VERSION = '0.37.2'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
@@ -47,6 +47,20 @@ export type ModelCatalog = z.infer<typeof modelCatalogSchema>
 export const DEFAULT_CHAT_BACKGROUND = '#f3f0e7'
 export const chatBackgroundSchema = z.object({ enabled: z.boolean(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/, '请输入六位十六进制颜色') }).strict()
 export type ChatBackground = z.infer<typeof chatBackgroundSchema>
+const avatarImage = z.string().max(100000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/)
+export const chatAvatarsSchema = z.object({
+  enabled: z.boolean(), size: z.number().int().min(24).max(48), round: z.boolean(),
+  user: avatarImage.optional(), ai: avatarImage.optional(),
+}).strict()
+export type ChatAvatars = z.infer<typeof chatAvatarsSchema>
+export const defaultAvatars: ChatAvatars = { enabled: true, size: 32, round: false }
+const lineColor = z.string().regex(/^#[0-9a-fA-F]{6}$/).length(7)
+export const chatMarkersSchema = z.object({
+  lines: z.boolean(), ai: lineColor, user: lineColor, width: z.number().int().min(1).max(5),
+  dividers: z.boolean(), numbers: z.boolean(), sideNumbers: z.boolean().optional(),
+}).strict()
+export type ChatMarkers = z.infer<typeof chatMarkersSchema>
+export const defaultMarkers: ChatMarkers = { lines: true, ai: '#79afe4', user: '#e4a433', width: 2, dividers: true, numbers: true }
 export const titleOptionsSchema = z.object({ focus: z.boolean(), completed: z.boolean(), direct: z.boolean() }).strict()
 export type TitleOptions = z.infer<typeof titleOptionsSchema>
 export const defaultTitleOptions: TitleOptions = { focus: false, completed: false, direct: false }
@@ -57,7 +71,7 @@ export const stateSchema = z.object({
   titleHistory: z.array(titleRecord).max(20000).optional(),
   schemaVersion: z.literal(1),
   revision: z.number().int().nonnegative(),
-  settings: z.object({ autoCollect: z.boolean(), autoCollectSidechat: z.boolean().default(false), lockDefaultModel: z.boolean().default(false), defaultModelSelection: modelSelectionSchema.default(LOCKED_DEFAULT_MODEL), copySessionName: z.boolean().default(false), chatBackground: chatBackgroundSchema.default({ enabled: false, color: DEFAULT_CHAT_BACKGROUND }), mirrorActivity: z.boolean().default(true), autoCompleteSummary: z.boolean().default(false) }).strict(),
+  settings: z.object({ autoCollect: z.boolean(), autoCollectSidechat: z.boolean().default(false), lockDefaultModel: z.boolean().default(false), defaultModelSelection: modelSelectionSchema.default(LOCKED_DEFAULT_MODEL), copySessionName: z.boolean().default(false), chatBackground: chatBackgroundSchema.default({ enabled: false, color: DEFAULT_CHAT_BACKGROUND }), mirrorActivity: z.boolean().default(true), autoCompleteSummary: z.boolean().default(false), chatAvatars: chatAvatarsSchema.optional(), chatMarkers: chatMarkersSchema.optional() }).strict(),
   entries: z.array(entrySchema).max(20000),
   excludedSessionIds: z.array(sessionIdSchema).max(100000),
   removedEntries: z.array(removedEntrySchema).max(100000).default([]),
@@ -105,6 +119,8 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('sidechatSettings'), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('copySettings'), includeName: z.boolean() }).strict(),
   z.object({ type: z.literal('chatBackground'), value: chatBackgroundSchema }).strict(),
+  z.object({ type: z.literal('chatAvatars'), value: chatAvatarsSchema }).strict(),
+  z.object({ type: z.literal('chatMarkers'), value: chatMarkersSchema }).strict(),
   z.object({ type: z.literal('mirrorActivity'), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('autoCompleteSummary'), enabled: z.boolean() }).strict(),
 ])

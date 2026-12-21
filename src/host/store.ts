@@ -117,6 +117,8 @@ export class WatchStore {
     if (request.type === 'defaultModelSelection') { draft.settings.defaultModelSelection = request.selection; return }
     if (request.type === 'sidechatSettings') { draft.settings.autoCollectSidechat = request.enabled; return }
     if (request.type === 'chatBackground') { draft.settings.chatBackground = { ...request.value, color: request.value.color.toLowerCase() }; return }
+    if (request.type === 'chatAvatars') { draft.settings.chatAvatars = { ...request.value }; return }
+    if (request.type === 'chatMarkers') { draft.settings.chatMarkers = { ...request.value }; return }
     if (request.type === 'copySettings') { draft.settings.copySessionName = request.includeName; return }
     if (request.type === 'autoCompleteSummary') { draft.settings.autoCompleteSummary = request.enabled; return }
     if (request.type === 'mirrorActivity') { draft.settings.mirrorActivity = request.enabled; return }

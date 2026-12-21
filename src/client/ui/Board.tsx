@@ -16,6 +16,8 @@ import { activityPane, isRunningMirror, isWaitingPaneRow, moveAnchor, formatUpda
 import { SessionCard, StatusBadge, type NoteDraft } from './SessionCard.js'
 import { RemovedList } from './RemovedList.js'
 import { ChatBackgroundSettings } from './ChatBackgroundSettings.tsx'
+import { ChatAvatarSettings } from './ChatAvatarSettings.tsx'
+import { ChatMarkerSettings } from './ChatMarkerSettings.tsx'
 import { initialGroupOrder, type GroupDragSnapshot, type GroupOrderClientState, type GroupOrderControllerFace } from '../../shared/group-order.ts'
 
 interface UndoEntry { entry: WatchEntry }
@@ -696,7 +698,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       onFinish={async id => acceptSummaries(await ideas.finishSummary(id))}
       onClose={closeModal} onViewIdea={id => { setModal(null); onViewIdea(id) }} />}
     {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={addSessions} />}
-    {modal?.type === 'settings' && <Dialog title="工作台设置" description="设置新会话默认模型、自动纳入、看板显示和聊天背景。" busy={busy} onClose={closeModal} className="dtw-dialog-settings">
+    {modal?.type === 'settings' && <Dialog title="工作台设置" description="设置新会话默认模型、自动纳入、看板显示、聊天头像和背景。" busy={busy} onClose={closeModal} className="dtw-dialog-settings">
       <div className="dtw-settings">
         <DefaultModelSettings selection={state.board.settings.defaultModelSelection} enabled={state.board.settings.lockDefaultModel}
           disabled={disabled} connected={state.connected} loadCatalog={controller.loadModelCatalog} command={command} />
@@ -744,6 +746,9 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
             }}><span /></button>
           </div>
         </section>
+        <h3 className="dtw-chat-heading">聊天外观</h3>
+        <ChatAvatarSettings value={state.board.settings.chatAvatars} disabled={disabled} save={value => command({ type: 'chatAvatars', value })} />
+        <ChatMarkerSettings value={state.board.settings.chatMarkers} disabled={disabled} save={value => command({ type: 'chatMarkers', value })} />
         <section>
           <strong>聊天背景</strong>
           <p>独立保存背景偏好，不依赖外部主题插件。默认关闭，仅浅色模式生效。</p>

@@ -10,6 +10,8 @@ import { registerHeaderEntry } from './header-entry.tsx'
 import { registerOutline } from './ui/Outline.tsx'
 import { registerSessionCopy } from './session-copy.tsx'
 import { installChatBackground } from './chat-background.ts'
+import { installChatAvatars } from './chat-avatars.ts'
+import { installChatMarkers } from './chat-markers.ts'
 import styles from './ui/styles.css'
 
 export const name = 'ppyang010-task-workbench/client'
@@ -26,6 +28,8 @@ export function apply(ctx: any): void {
     document.head.append(sheet)
     const disposers: Array<() => void> = [() => sheet.remove(), controller.start(), () => ideas.dispose(), () => groupOrder.dispose()]
     disposers.push(installChatBackground(controller))
+    disposers.push(installChatAvatars(controller))
+    disposers.push(installChatMarkers(controller))
     const slots = ctx.get('slots')
     let locateRequest: { sessionId: string } | undefined
     const locateListeners = new Set<() => void>()
