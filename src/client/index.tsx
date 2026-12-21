@@ -7,6 +7,7 @@ import { IdeasController } from './ideas-controller.ts'
 import { GroupOrderController } from './group-order-controller.ts'
 import { WorkbenchPage } from './ui/WorkbenchPage.tsx'
 import { registerHeaderEntry } from './header-entry.tsx'
+import { registerOutline } from './ui/Outline.tsx'
 import { registerSessionCopy } from './session-copy.tsx'
 import { installChatBackground } from './chat-background.ts'
 import styles from './ui/styles.css'
@@ -59,6 +60,10 @@ export function apply(ctx: any): void {
       }))
     }
     catch { console.warn('[dsh-task-workbench] 顶部工作台入口不可用，请从侧边栏打开') }
+    // 右侧栏可独立加载或卸载，缺少该服务时不影响工作台和随记。
+    ctx.inject(['sidebarRightTabs', 'sidebarRight'], (sidebar: any) => {
+      sidebar.effect(() => registerOutline(sidebar), '工作台会话大纲')
+    })
     // 新宿主提供会话上下文菜单；旧宿主继续使用原生复制，不影响看板。
     try {
       const menus = ctx.get('contextMenus')

@@ -14,6 +14,8 @@ import { createIdeaCaptureTool, IDEA_CAPTURE_GUIDANCE } from './idea-capture-too
 import { openGroupOrderStore } from './group-order-store.ts'
 import { GroupOrderRemote } from './group-order-remote.ts'
 import { openRecent } from './recent.ts'
+import { outlineRequest } from '../shared/outline.ts'
+import { outlineText } from './outline.ts'
 import { isSidechat } from '../shared/sidechat.ts'
 
 export const name = 'ppyang010-task-workbench'
@@ -24,6 +26,11 @@ class WorkbenchRemote extends TypertRemoteService {
   constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions; recent: ReturnType<typeof openRecent> }) { super(ctx, RPC_NAMESPACE) }
   @Remote('recent')
   async recent(request: unknown) { return this.respond(async () => (await this.workbench.recent).run(request)) }
+  @Remote({ name: 'outline', resources: { session: value => outlineRequest.parse(value).sessionId } })
+  async outline(request: unknown) { return this.respond(async () => {
+    const { sessionId } = outlineRequest.parse(request)
+    return outlineText(await this.ctx.get('sessionQuery').readSession(sessionId))
+  }) }
   @Remote('titleModel')
   async titleModel() { return this.respond(async () => this.workbench.titles.model()) }
   @Remote({ name: 'allowDirectTitle', resources: { session: value => directTitleRequest.parse(value).sessionId } })
