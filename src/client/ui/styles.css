@@ -360,6 +360,47 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-outline .dtw-outline-heading { width: 100%; display: flex; gap: 8px; font-size: 12px; text-align: left; overflow-wrap: anywhere; }
 .dtw-outline-heading::before { content: ''; flex: none; width: 5px; height: 5px; margin-top: 6px; border-radius: 50%; background: var(--dsw-alias-label-secondary); }
 .dtw-outline-heading:hover::before { background: var(--outline-accent); }
+.dtw-outline .dtw-outline-star, .dtw-outline .dtw-outline-more { padding: 4px; min-width: 24px; font-size: 16px; color: var(--dsw-alias-label-secondary); }
+.dtw-outline .dtw-outline-more { margin-right: 3px; }
+.dtw-outline .dtw-outline-meta { flex-wrap: wrap; }
+.dtw-outline .dtw-outline-meta button { padding: 4px 6px; }
+.dtw-outline .dtw-outline-meta button[aria-pressed=true] { background: var(--outline-soft); color: var(--outline-accent); }
+.dtw-outline .dtw-outline-star[aria-pressed=true] { color: #cc8b19; }
+/* 两行预览共用一列操作区，缩窄面板时优先给问答留空间。 */
+.dtw-outline[data-mode=preview] .dtw-outline-row { margin-bottom: 0; }
+.dtw-outline[data-mode=preview] .dtw-outline-row + .dtw-outline-row {
+  margin-top: 3px; padding-top: 3px;
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.dtw-outline[data-mode=preview] .dtw-outline-line {
+  display: grid; grid-template-columns: minmax(0,1fr) 26px; grid-template-rows: repeat(2, minmax(24px, auto));
+  padding-right: 3px; border-color: transparent;
+}
+.dtw-outline[data-mode=preview] .dtw-outline-line:hover { background: var(--outline-soft); }
+.dtw-outline[data-mode=preview] .dtw-outline-line:has([aria-current]) {
+  background: color-mix(in srgb, var(--outline-accent) 9%, transparent); box-shadow: inset 3px 0 var(--outline-accent);
+}
+.dtw-outline[data-mode=preview] .dtw-outline-question {
+  grid-row: 1 / 3; align-self: stretch; align-content: center; padding: 6px 5px 6px 9px;
+  grid-template-columns: minmax(4ch,max-content) minmax(0,1fr); gap: 2px 7px; background: transparent;
+}
+.dtw-outline[data-mode=preview] .dtw-outline-question span { text-align: right; line-height: 16px; }
+.dtw-outline[data-mode=preview] .dtw-outline-question strong { font-weight: 550; line-height: 20px; }
+.dtw-outline[data-mode=preview] .dtw-outline-question small { padding: 0; line-height: 17px; }
+.dtw-outline[data-mode=preview] :is(.dtw-outline-star,.dtw-outline-more) { margin: 0; padding: 0; height: 24px; line-height: 24px; }
+.dtw-outline[data-mode=preview] .dtw-outline-star { align-self: end; }
+.dtw-outline[data-mode=preview] .dtw-outline-more { align-self: start; }
+@media (hover: hover) and (pointer: fine) {
+  .dtw-outline[data-mode=preview] .dtw-outline-line:not(:hover,:focus-within) :is(.dtw-outline-star[aria-pressed=false],.dtw-outline-more) { opacity: .55; }
+}
+.dtw-turn-menu, .dtw-turn-toast { position: fixed; inset: auto; margin: 0; padding: 5px; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-overlay, Canvas); font: 13px/1.5 system-ui; box-shadow: 0 6px 28px #0002; }
+.dtw-turn-menu { width: min(224px, 95vw); max-height: 94vh; overflow: auto; }
+.dtw-turn-menu :is(strong,button,input) { display: block; box-sizing: border-box; width: 100%; padding: 6px 10px; color: inherit; font: inherit; text-align: left; border-radius: 7px; border: none; background: transparent; }
+.dtw-turn-menu strong { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dtw-turn-menu button { cursor: pointer; }
+.dtw-turn-menu button:is(:hover,:focus-visible), .dtw-turn-menu input { background: color-mix(in srgb, currentColor 8%, transparent); }
+.dtw-turn-menu hr { margin: 4px 8px; border: none; border-top: 1px solid var(--dsw-alias-border-l1); }
+.dtw-turn-toast { z-index: 10000; bottom: 60px; left: 50%; transform: translateX(-50%); padding: 9px 16px; pointer-events: none; }
 .dtw-header-entry { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 9px; border: 1px solid var(--dsw-alias-border-l2, #d5d8dc); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary, #737983); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .dtw-header-entry:hover { background: var(--dsw-alias-interactive-bg-hover, rgb(128 128 128 / 10%)); }
 .dtw-header-entry:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #718bc2); outline-offset: 2px; }

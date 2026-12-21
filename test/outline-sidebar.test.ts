@@ -56,7 +56,7 @@ test('右栏、添加页和聊天顶部使用同一个大纲，卸载时释放�
       register: ({name,key,id}: any) => track(`${name}/${key ?? id}`),
     },
   }
-  const dispose = registerOutline({ get: (name: string) => ctx[name] })
+  const dispose = registerOutline({ get: (name: string) => ctx[name] }, {} as Parameters<typeof registerOutline>[1])
   assert.deepEqual(registrations, ['ppyang010-task-workbench-outline', 'sidebar.right.pane.tab/ppyang010-task-workbench-outline', 'conversation.session.header.actions/dtw-outline'])
   dispose()
   assert.deepEqual(registrations, [])

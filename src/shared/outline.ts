@@ -2,6 +2,41 @@ import { z } from 'zod'
 import { sessionIdSchema } from './model.ts'
 
 export const outlineRequest = z.object({ sessionId: sessionIdSchema }).strict()
+const turnNumber = z.int().positive()
+const title = z.string().trim().max(120).regex(/^[^\r\n]*$/)
+export const markSchema = z.object({ turn: turnNumber, starred: z.boolean(), title }).strict()
+export type Mark = z.infer<typeof markSchema>
+export const outlineMode = z.enum(['questions', 'preview', 'tree'])
+export type OutlineMode = z.infer<typeof outlineMode>
+export const marksResult = z.object({ revision: z.int().nonnegative(), marks: z.array(markSchema), mode: outlineMode.default('preview') }).strict()
+const turnTargetSchema = outlineRequest.extend({ turn: turnNumber })
+export const turnRequest = z.discriminatedUnion('type', [
+  outlineRequest.extend({ type: z.literal('list') }),
+  outlineRequest.extend({ type: z.literal('mode'), mode: outlineMode }),
+  turnTargetSchema.extend({ type: z.literal('star'), starred: z.boolean() }),
+  turnTargetSchema.extend({ type: z.literal('title'), title }),
+  turnTargetSchema.extend({ type: z.literal('text') }),
+])
+export type TurnRequest = z.infer<typeof turnRequest>
+export const turnBody = z.object({ prompt: z.string(), response: z.string() }).strict()
+export type TurnBody = z.infer<typeof turnBody>
+
+export function exactTurn(query: string) {
+  const hit = /^[#＃](\d+)$/.exec(query.trim())
+  return hit ? Number(hit[1]) : undefined
+}
+
+/** 仅整理预览开头，搜索、复制和原文定位仍用源文本。 */
+export function answerPreview(text: string) {
+  const start = text.slice(0, 600).trim()
+  return start.replace(/^```[^\n]*\n/, '').replace(/^(?:#{1,6}|[-*+>])\s+/gm, '')
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/(\*\*|__|`)(.+?)\1/g, '$2')
+    .replace(/\s+/g, ' ').trim().slice(0, 180) || start.slice(0, 180)
+}
+
+export function formatTurn({ prompt, response }: TurnBody) {
+  return [prompt && `## 我的提问\n\n${prompt}`, response && `## AI 回答\n\n${response}`].filter(Boolean).join('\n\n')
+}
 export interface Turn {
   turn: number; seq: number; prompt: string; response: string
 }
@@ -36,7 +71,9 @@ export function mergeTurns(previews: Turn[], full: Turn[]) {
   return [...map.values()].filter(t => t.prompt || t.response).sort((a,b) => a.turn - b.turn)
 }
 
-export function matchTurn(row: Turn, query: string) {
+export function matchTurn(row: Turn, query: string, title = '') {
   const key = query.trim().toLowerCase()
-  return !key || row.prompt.toLowerCase().includes(key) || row.response.toLowerCase().includes(key)
+  const number = exactTurn(key)
+  if (number !== undefined) return row.turn === number
+  return !key || title.toLowerCase().includes(key) || row.prompt.toLowerCase().includes(key) || row.response.toLowerCase().includes(key)
 }

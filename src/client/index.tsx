@@ -8,6 +8,7 @@ import { GroupOrderController } from './group-order-controller.ts'
 import { WorkbenchPage } from './ui/WorkbenchPage.tsx'
 import { registerHeaderEntry } from './header-entry.tsx'
 import { registerOutline } from './ui/Outline.tsx'
+import { TurnActions } from './turn-actions.ts'
 import { registerSessionCopy } from './session-copy.tsx'
 import { installChatBackground } from './chat-background.ts'
 import { installChatAvatars } from './chat-avatars.ts'
@@ -30,6 +31,8 @@ export function apply(ctx: any): void {
     disposers.push(installChatBackground(controller))
     disposers.push(installChatAvatars(controller))
     disposers.push(installChatMarkers(controller))
+    const turns = new TurnActions(ctx.get('connection').rpc, ideas)
+    disposers.push(turns.install())
     const slots = ctx.get('slots')
     let locateRequest: { sessionId: string } | undefined
     const locateListeners = new Set<() => void>()
@@ -66,7 +69,7 @@ export function apply(ctx: any): void {
     catch { console.warn('[dsh-task-workbench] 顶部工作台入口不可用，请从侧边栏打开') }
     // 右侧栏可独立加载或卸载，缺少该服务时不影响工作台和随记。
     ctx.inject(['sidebarRightTabs', 'sidebarRight'], (sidebar: any) => {
-      sidebar.effect(() => registerOutline(sidebar), '工作台会话大纲')
+      sidebar.effect(() => registerOutline(sidebar, turns), '工作台会话大纲')
     })
     // 新宿主提供会话上下文菜单；旧宿主继续使用原生复制，不影响看板。
     try {

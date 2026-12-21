@@ -47,7 +47,7 @@ ${left}::after{content:"";position:absolute;inset:0 -4px 0 -8px}
 ${left}:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
 ${left}:disabled{pointer-events:none}
 ${question} [data-message-bubble]::after{right:-5px}
-${right}{content:var(--dtw-turn) / "";pointer-events:none;--dtw-ink:${user};float:right;min-height:38px;margin:-8px calc(-1 * var(--dtw-gutter) - ${21 + lineClearance}px) -8px 0}`)
+${right}{content:var(--dtw-turn) / "";pointer-events:auto;cursor:context-menu;--dtw-ink:${user};float:right;min-height:38px;margin:-8px calc(-1 * var(--dtw-gutter) - ${21 + lineClearance}px) -8px 0}`)
   }
   if (dividers) {
     const gap = numbers ? 36 : 24

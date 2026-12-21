@@ -14,8 +14,9 @@ import { createIdeaCaptureTool, IDEA_CAPTURE_GUIDANCE } from './idea-capture-too
 import { openGroupOrderStore } from './group-order-store.ts'
 import { GroupOrderRemote } from './group-order-remote.ts'
 import { openRecent } from './recent.ts'
-import { outlineRequest } from '../shared/outline.ts'
-import { outlineText } from './outline.ts'
+import { outlineRequest, turnRequest } from '../shared/outline.ts'
+import { outlineText, turnText } from './outline.ts'
+import { openTurnMarks } from './turn-marks.ts'
 import { isSidechat } from '../shared/sidechat.ts'
 
 export const name = 'ppyang010-task-workbench'
@@ -23,7 +24,13 @@ export const inject = ['storageDomain', 'sessionQuery', 'workspaceRegistry']
 
 /** 关注数据通过宿主认证 RPC 通道访问，不注册额外 HTTP 路由。 */
 class WorkbenchRemote extends TypertRemoteService {
-  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions; recent: ReturnType<typeof openRecent> }) { super(ctx, RPC_NAMESPACE) }
+  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions; recent: ReturnType<typeof openRecent>; marks: ReturnType<typeof openTurnMarks> }) { super(ctx, RPC_NAMESPACE) }
+  @Remote({ name: 'turnAction', resources: { session: value => turnRequest.parse(value).sessionId } })
+  async turnAction(request: unknown) { return this.respond(async () => {
+    const action = turnRequest.parse(request)
+    if (action.type === 'text') return turnText(await this.ctx.get('sessionQuery').readSession(action.sessionId), action.turn)
+    return (await this.workbench.marks).run(action)
+  }) }
   @Remote('recent')
   async recent(request: unknown) { return this.respond(async () => (await this.workbench.recent).run(request)) }
   @Remote({ name: 'outline', resources: { session: value => outlineRequest.parse(value).sessionId } })
@@ -97,7 +104,9 @@ export function apply(ctx: any): void {
   void ready.catch(() => { ctx.logger?.warn('我的关注初始化失败，未重置已有数据') })
   const recent = openRecent(ctx.get('storageDomain'), () => ctx.get('workspaceRegistry').archivedSessionIds)
   void recent.catch(() => ctx.logger?.warn('最近会话存储暂不可用'))
-  ctx.plugin(WorkbenchRemote, { ready, titles, recent })
+  const marks = openTurnMarks(ctx.get('storageDomain'))
+  void marks.catch(() => ctx.logger?.warn('大纲标记存储暂不可用'))
+  ctx.plugin(WorkbenchRemote, { ready, titles, recent, marks })
   const openedIdeas = openConfiguredIdeasStore(ctx.get('storageDomain'))
   const ideasReady = openedIdeas.then(({ store }) => store)
   void ideasReady.catch(() => { ctx.logger?.warn('独立随记库初始化失败，未重置已有数据') })
@@ -122,6 +131,7 @@ export function apply(ctx: any): void {
   ctx.effect(() => async () => {
     stopped = true
     await stopWatching?.()
+    try { await (await marks).close() } catch { /* 继续释放其余存储 */ }
     try { await (await recent).close() } catch { /* 独立存储不可用时继续释放其余服务。 */ }
     try { await (await openedGroupOrder).close() } catch { /* 分组顺序初始化失败，不覆盖其他数据。 */ }
     try { await (await openedSummaries).close() } catch { /* 初始化失败已记录。 */ }
