@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { initialState, type BoardControllerFace, type ClientState, type SessionView, type WatchEntry } from '../../shared/model.js'
-import { MyFocusBoard } from './Board.js'
+import { AddDialog, MyFocusBoard } from './Board.js'
 import { titleRows } from './TitleBatch.tsx'
 import { afterSessionId, formatUpdatedAt, getAddDisabledReason, getBoardRows, groupWorkspaces, groupWorkspaceId, orderWorkspaceGroups, groupOrderStillCurrent, matchesRow, matchesSession, uniqueSessions, workspaceOptions } from './board-helpers.js'
 import { initialGroupOrder, type GroupOrderControllerFace } from '../../shared/group-order.ts'
@@ -12,6 +12,16 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)('react-dom/serve
 const entry = (sessionId: string, values: Partial<WatchEntry> = {}): WatchEntry => ({ sessionId, columnId: 'focus', note: '', source: 'manual', addedAt: 1, updatedAt: 1, version: 1, ...values })
 const session = (id: string, values: Partial<SessionView> = {}): SessionView => ({ id, title: `会话 ${id}`, workspaceId: 'work-1', workspaceTitle: '产品工作区', updatedAt: 1794400000000, status: 'idle', archived: false, missing: false, subagent: false, openable: true, ...values })
 const client = (values: Partial<ClientState> = {}): ClientState => ({ board: initialState(), sessions: [], loading: false, saving: false, connected: true, runtimeReady: true, ...values })
+
+test('添加已有会话时已关注与未关注的对话都能直接打开，跳转按钮独立于勾选区', () => {
+  const html = renderToStaticMarkup(createElement(AddDialog, {
+    sessions: [session('a'), session('b'), session('c', { archived: true }), session('d', { subagent: true }), session('e', { openable: false })],
+    watchedIds: new Set(['a']), initialColumn: 'focus', busy: false, openingId: null, offline: false, runtimeReady: true,
+    onClose() {}, onRefresh() {}, onOpen() {}, onAdd: async () => true,
+  }))
+  assert.deepEqual(html.match(/进入对话：会话 ./g)?.sort(), ['进入对话：会话 a', '进入对话：会话 b'])
+  assert.doesNotMatch(html, /<label[^>]*>(?:(?!<\/label>)[\s\S])*进入对话：/)
+})
 function markup(state: ClientState): string {
   const controller: BoardControllerFace = {
     ...(state.recent ? { controlRecent: () => {}, collapseRecent: () => {}, archiveSessions: async () => ({ items: [] }) } : {}),

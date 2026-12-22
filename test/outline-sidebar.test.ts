@@ -55,7 +55,7 @@ test('右栏、添加页和聊天顶部使用同一个大纲，卸载时释放�
     slots: {
       inject: (_name: string, mount: () => unknown) => mount(),
       register: ({name,key,id,order}: any) => {
-        if (name === HEADER_OPTIONS.name) assert.deepEqual([HEADER_OPTIONS.order, 12, order], [11, 12, 13], '工作台、侧边、大纲依次排列')
+        if (name === HEADER_OPTIONS.name) assert.deepEqual([HEADER_OPTIONS.order, order], [11, 13], '工作台、大纲依次排列，侧边插件在其后注册')
         return track(`${name}/${key ?? id}`)
       },
     },

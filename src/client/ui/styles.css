@@ -591,7 +591,10 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-dialog-tools { display: flex; gap: 9px; padding: 0 24px 14px; flex: 0 0 auto; }
 .dtw-root .dtw-dialog-tools > select { max-width: 180px; font-size: 12px; }
 .dtw-root .dtw-session-options { overflow: auto; overscroll-behavior: contain; min-height: 0; flex: 1 1 auto; padding: 0 24px; }
-.dtw-root .dtw-session-option { display: flex; align-items: flex-start; gap: 11px; cursor: pointer; padding: 13px 2px; border-bottom: 1px solid var(--dtw-line); }
+.dtw-root .dtw-session-option { display: flex; align-items: stretch; gap: 11px; padding: 12px 2px; border-bottom: 1px solid var(--dtw-line); }
+.dtw-root .dtw-option-select { display: flex; align-items: flex-start; gap: 11px; flex: 1; min-width: 0; cursor: pointer; }
+.dtw-root .dtw-option-actions { display: flex; flex-direction: column; align-items: end; gap: 3px; }
+.dtw-root .dtw-option-actions .dtw-text-button { font-size: 12px; min-height: 24px; white-space: nowrap; padding: 2px 0; }
 .dtw-root .dtw-session-option-disabled { cursor: default; }
 .dtw-root .dtw-session-option:hover { background: var(--dtw-soft); }
 .dtw-root .dtw-option-main { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 4px; }
@@ -600,7 +603,6 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-option-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--dtw-muted); overflow-wrap: anywhere; }
 .dtw-root .dtw-option-meta .dtw-icon { width: 11px; height: 11px; }
 .dtw-root .dtw-option-reason { font-size: 11px; color: var(--dtw-muted); }
-.dtw-root .dtw-session-option > .dtw-status { margin-top: 1px; }
 .dtw-root .dtw-dialog-note { color: var(--dtw-muted); padding: 14px 24px; font-size: 11px; display: flex; align-items: flex-start; gap: 6px; flex: 0 0 auto; }
 .dtw-root .dtw-dialog-note > .dtw-icon { width: 13px; height: 13px; margin-top: 2px; }
 .dtw-root .dtw-dialog-footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; padding: 16px 24px; border-top: 1px solid var(--dtw-line); background: var(--dtw-soft); flex: 0 0 auto; }
@@ -686,8 +688,7 @@ body[data-ds-dark-theme] .dtw-root,
   .dtw-root .dtw-stats .dtw-stat-divider { display: none; }
 }
 @media (max-width: 400px) {
-  .dtw-root .dtw-session-option { gap: 8px; flex-wrap: wrap; }
-  .dtw-root .dtw-session-option > .dtw-status { margin-left: 24px; }
+  .dtw-root .dtw-session-option, .dtw-root .dtw-option-select { gap: 8px; }
   .dtw-root .dtw-dialog-footer > .dtw-button { flex-grow: 1; }
 }
 @media (max-height: 500px) {

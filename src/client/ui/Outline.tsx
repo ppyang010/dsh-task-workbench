@@ -413,7 +413,7 @@ export function registerOutline(ctx: any, actions: TurnActions) {
     const title = () => '会话大纲'
     dispose.push(tabs.register({ id: tabId, kind, title, guide: [{ id: tabId, title, order: 35, icon: OutlineIcon, description: () => '搜索问答，跳转到提问或回答标题' }] }))
     dispose.push(slots.inject(seat, () => slots.register({name: seat, key: tabId}, Body)))
-    // 工作台 11、侧边 12、大纲 13，避免同序时受加载顺序影响。
+    // 工作台 11、大纲 13、侧边 14，避免同序时受加载顺序影响。
     dispose.push(slots.inject(HEADER_SLOT, () => slots.register({name: HEADER_SLOT, id: kind, order: 13}, Entry)))
   } catch (error) { for (const stop of dispose.reverse()) stop(); throw error }
   return () => { for (const stop of dispose.reverse()) stop() }

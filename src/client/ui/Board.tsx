@@ -28,7 +28,8 @@ const PAGE_SIZE = 80
 const countBadge = (count: number) => count > 0 ? <span className="dtw-action-count">{count}</span> : null
 const EMPTY_GROUP_ORDER: GroupOrderClientState = { data: initialGroupOrder(), loaded: false, loading: false, saving: false }
 
-function AddDialog({ sessions, watchedIds, initialColumn, busy, offline, runtimeReady, error, onClose, onRefresh, onAdd }: {
+export function AddDialog({ sessions, watchedIds, initialColumn, busy, openingId, onOpen, offline, runtimeReady, error, onClose, onRefresh, onAdd }: {
+  openingId: string | null; onOpen: (id: string) => void
   sessions: SessionView[]; watchedIds: ReadonlySet<string>; initialColumn: ColumnId; busy: boolean; offline: boolean; runtimeReady: boolean; error?: string
   onClose: () => void; onRefresh: () => void; onAdd: (ids: string[], columnId: ColumnId) => Promise<boolean>
 }) {
@@ -56,16 +57,23 @@ function AddDialog({ sessions, watchedIds, initialColumn, busy, offline, runtime
         const reason = getAddDisabledReason(session, watchedIds)
         const selectedHere = selected.has(session.id)
         const atLimit = !selectedHere && selected.size >= MAX_SELECTION
-        return <label className={`dtw-session-option ${reason ? 'dtw-session-option-disabled' : ''}`} key={session.id}>
+        const canOpen = session.openable && !session.archived && !session.missing && !session.subagent
+        return <div className="dtw-session-option" key={session.id}>
+          <label className={`dtw-option-select ${reason || atLimit ? 'dtw-session-option-disabled' : ''}`}>
           <input type="checkbox" disabled={busy || !!reason || atLimit} checked={watchedIds.has(session.id) || selectedHere} onChange={() => toggle(session.id)} aria-label={`关注：${session.title || '未命名会话'}`} />
-          <span className="dtw-option-main"><span className="dtw-option-title">{session.title.trim() || '未命名会话'}</span><span className="dtw-option-meta"><Icon name="folder" />{session.workspaceTitle.trim() || '未命名工作区'}<span>·</span>{formatUpdatedAt(session.updatedAt)}</span>{(reason || atLimit) && <span className="dtw-option-reason">{reason || '一次最多选择 500 条会话'}</span>}</span><StatusBadge status={session.status} waitingLabel={session.waitingLabel} />
-        </label>
+          <span className="dtw-option-main"><span className="dtw-option-title">{session.title.trim() || '未命名会话'}</span><span className="dtw-option-meta"><Icon name="folder" />{session.workspaceTitle.trim() || '未命名工作区'}<span>·</span>{formatUpdatedAt(session.updatedAt)}</span>{(reason || atLimit) && <span className="dtw-option-reason">{reason || '一次最多选择 500 条会话'}</span>}</span>
+          </label>
+          <div className="dtw-option-actions">
+            <StatusBadge status={session.status} waitingLabel={session.waitingLabel} />
+            {canOpen && <button type="button" className="dtw-text-button" disabled={busy || offline} aria-label={`进入对话：${session.title.trim() || '未命名会话'}`} onClick={() => onOpen(session.id)}>{openingId === session.id ? '打开中…' : '进入对话'}</button>}
+          </div>
+        </div>
       })}
       {runtimeReady && filtered.length > visibleCount && <button type="button" className="dtw-load-more" onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>再显示 {Math.min(PAGE_SIZE, filtered.length - visibleCount)} 条（共 {filtered.length} 条）</button>}
     </div>
-    <div className="dtw-dialog-note"><Icon name="info" /><span>已关注会话会自动去重。已归档、子代理与不可打开会话会显示原因。</span></div>
+    <div className="dtw-dialog-note"><Icon name="info" /><span>点击「进入对话」直接打开原会话，不会提交勾选的关注项。</span></div>
     {staleSelection > 0 && <p className="dtw-selection-warning" role="status">有 {staleSelection} 条已选会话的状态发生变化，提交时会跳过；其余选择仍保留。<button type="button" className="dtw-text-button" disabled={busy} onClick={() => setSelected(new Set(availableSelected))}>清除不可添加的选择</button></p>}
-    <footer className="dtw-dialog-footer"><span className="dtw-selection-summary" role="status">已选择 <strong>{availableSelected.length}</strong> 条</span><label htmlFor={targetId}>加入</label><select id={targetId} value={targetColumn} disabled={busy} onChange={event => setTargetColumn(event.target.value as ColumnId)}>{COLUMNS.map(column => <option key={column.id} value={column.id}>{column.title}</option>)}</select><button type="button" className="dtw-button" disabled={busy} onClick={onClose}>取消</button><button type="button" className="dtw-button dtw-button-primary" disabled={busy || offline || !runtimeReady || !availableSelected.length} onClick={() => { void onAdd(availableSelected, targetColumn) }}>{busy ? '正在保存…' : '关注选中会话'}</button></footer>
+    <footer className="dtw-dialog-footer"><span className="dtw-selection-summary" role="status">已选择 <strong>{availableSelected.length}</strong> 条</span><label htmlFor={targetId}>加入</label><select id={targetId} value={targetColumn} disabled={busy} onChange={event => setTargetColumn(event.target.value as ColumnId)}>{COLUMNS.map(column => <option key={column.id} value={column.id}>{column.title}</option>)}</select><button type="button" className="dtw-button" disabled={busy} onClick={onClose}>取消</button><button type="button" className="dtw-button dtw-button-primary" disabled={busy || offline || !runtimeReady || !availableSelected.length} onClick={() => { void onAdd(availableSelected, targetColumn) }}>{busy && !openingId ? '正在保存…' : '关注选中会话'}</button></footer>
   </Dialog>
 }
 
@@ -288,7 +296,11 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     if (openingId || disabled) return
     setOpeningId(sessionId)
     setLocalError(undefined)
-    try { if (!await controller.openSession(sessionId) && !controller.getSnapshot().error) setLocalError('暂时无法打开原对话，请刷新后重试。') }
+    try {
+      if (await controller.openSession(sessionId)) {
+        if (modal?.type === 'add') setModal(null)
+      } else if (!controller.getSnapshot().error) setLocalError('暂时无法打开原对话，请刷新后重试。')
+    }
     catch { setLocalError('打开原对话失败，请稍后重试。') }
     finally { setOpeningId(null) }
   }
@@ -697,7 +709,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       onStart={() => { void startSummary({ sessionId: modal.target.sessionId, title: modal.target.title }, true) }}
       onFinish={async id => acceptSummaries(await ideas.finishSummary(id))}
       onClose={closeModal} onViewIdea={id => { setModal(null); onViewIdea(id) }} />}
-    {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={addSessions} />}
+    {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy || !!openingId} openingId={openingId} onOpen={openSession} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={addSessions} />}
     {modal?.type === 'settings' && <Dialog title="工作台设置" description="设置新会话默认模型、自动纳入、看板显示、聊天头像和背景。" busy={busy} onClose={closeModal} className="dtw-dialog-settings">
       <div className="dtw-settings">
         <DefaultModelSettings workspaces={controller.modelWorkspaces} overrides={state.board.workspaceModels} selection={state.board.settings.defaultModelSelection} enabled={state.board.settings.lockDefaultModel}
