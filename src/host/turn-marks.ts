@@ -15,7 +15,7 @@ export async function openTurnMarks(facility: Facility) {
   let state: State
   try { state = schema.parse(domain.global.get()) } catch (error) { await domain.close(); throw error }
   let tail = Promise.resolve(), closed = false
-  function run(request: Exclude<TurnRequest, {type:'text'}>) {
+  function run(request: Exclude<TurnRequest, {type:'text'|'batch'|'anchor'}>) {
     if (closed) throw new WorkbenchError('closed', '大纲标记存储已关闭')
     const {sessionId} = request
     const job = tail.then(async () => {
@@ -28,8 +28,10 @@ export async function openTurnMarks(facility: Facility) {
         const old = state.entries.find(same)
         const starred = request.type === 'star' ? request.starred : old?.starred ?? false
         const title = request.type === 'title' ? request.title : old?.title ?? ''
+        const note = request.type === 'note' ? request.note : old?.note
+        const chapter = request.type === 'chapter' ? request.chapter : old?.chapter
         const entries = state.entries.filter(item => !same(item))
-        if (starred || title) entries.push({sessionId, turn, starred, title})
+        if (starred || title || note || chapter) entries.push({sessionId, turn, starred, title, ...(note && {note}), ...(chapter && {chapter})})
         if (entries.length > 50000) throw new WorkbenchError('limit', '轮次标记已达上限')
         next = { ...state, revision: state.revision + 1, entries }
       }
@@ -37,7 +39,7 @@ export async function openTurnMarks(facility: Facility) {
         await domain.global.set(structuredClone(next))
         state = next
       }
-      return { revision: state.revision, mode: state.mode ?? 'preview', marks: state.entries.filter(item => item.sessionId === sessionId).map(({turn, starred, title}) => ({turn, starred, title})) }
+      return { revision: state.revision, mode: state.mode ?? 'preview', marks: state.entries.filter(item => item.sessionId === sessionId).map(({sessionId: _, ...fields}) => fields) }
     })
     tail = job.then(() => {}, () => {})
     return job

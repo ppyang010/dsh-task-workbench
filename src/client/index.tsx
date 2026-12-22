@@ -9,6 +9,7 @@ import { WorkbenchPage } from './ui/WorkbenchPage.tsx'
 import { registerHeaderEntry } from './header-entry.tsx'
 import { registerOutline } from './ui/Outline.tsx'
 import { TurnActions } from './turn-actions.ts'
+import { installReadingMemory } from './reading-memory.ts'
 import { registerSessionCopy } from './session-copy.tsx'
 import { installChatBackground } from './chat-background.ts'
 import { installChatAvatars } from './chat-avatars.ts'
@@ -33,6 +34,7 @@ export function apply(ctx: any): void {
     disposers.push(installChatMarkers(controller))
     const turns = new TurnActions(ctx.get('connection').rpc, ideas)
     disposers.push(turns.install())
+    disposers.push(installReadingMemory(ctx))
     const slots = ctx.get('slots')
     let locateRequest: { sessionId: string } | undefined
     const locateListeners = new Set<() => void>()

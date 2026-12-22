@@ -15,7 +15,7 @@ import { openGroupOrderStore } from './group-order-store.ts'
 import { GroupOrderRemote } from './group-order-remote.ts'
 import { openRecent } from './recent.ts'
 import { outlineRequest, turnRequest } from '../shared/outline.ts'
-import { outlineText, turnText } from './outline.ts'
+import { anchorSeq, batchText, outlineText, turnText } from './outline.ts'
 import { openTurnMarks } from './turn-marks.ts'
 import { isSidechat } from '../shared/sidechat.ts'
 
@@ -28,6 +28,8 @@ class WorkbenchRemote extends TypertRemoteService {
   @Remote({ name: 'turnAction', resources: { session: value => turnRequest.parse(value).sessionId } })
   async turnAction(request: unknown) { return this.respond(async () => {
     const action = turnRequest.parse(request)
+    if (action.type === 'anchor') return anchorSeq(await this.ctx.get('sessionQuery').readSession(action.sessionId), action.turn)
+    if (action.type === 'batch') return batchText(await this.ctx.get('sessionQuery').readSession(action.sessionId), action.turns)
     if (action.type === 'text') return turnText(await this.ctx.get('sessionQuery').readSession(action.sessionId), action.turn)
     return (await this.workbench.marks).run(action)
   }) }

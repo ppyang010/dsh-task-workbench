@@ -4,7 +4,10 @@ import type { RemoteFace } from './controller.ts'
 import type { IdeasController } from './ideas-controller.ts'
 import { writeSessionClipboard } from './session-copy.tsx'
 
-type Change = Exclude<TurnRequest, {type:'text'}>
+import { batchMarkdown } from '../shared/outline-groups.ts'
+import { z } from 'zod'
+
+type Change = Exclude<TurnRequest, {type:'text'|'batch'|'anchor'}>
 const empty = new Map<number, Mark>()
 
 export function turnIdea(sessionId: string, turn: number, title: string, body: TurnBody) {
@@ -78,6 +81,31 @@ export class TurnActions {
       this.message(`第 ${turn} 轮已保存到随记`)
     } finally { if (mode === 'idea') this.saving.delete(key) }
   }
+  async batch(sessionId: string, turns: number[], destination: 'idea'|'download'|'copy') {
+    if (!turns.length || turns.length > 500) throw new Error('每次请选择 1 至 500 轮')
+    const rows = z.array(turnBody.extend({turn:z.int().positive(),seq:z.int()})).parse(await this.request({type:'batch',sessionId,turns}))
+    if (rows.length !== turns.length || rows.some((row,i)=>row.turn!==turns[i])) throw new Error('轮次已变化，请重新选择')
+    const content = batchMarkdown(rows,this.snapshot(sessionId))
+    const title = `会话摘录 #${turns[0]}${turns.length>1 ? ` 至 #${turns.at(-1)}` : ''}（共 ${turns.length} 轮）`
+    if (destination === 'idea') {
+      if (content.length > 40000) throw new Error('超过 40000 字符，请减少选择或导出 Markdown')
+      if (!this.ideas.getSnapshot().loaded) await this.ideas.refresh()
+      this.lifetime.signal.throwIfAborted()
+      const ok = await this.ideas.command({type:'createIdea', id:crypto.randomUUID(), value:{title,content,kind:'spark',tags:[],folderIds:[],sessionIds:[sessionId]}})
+      if (!ok) throw new Error(this.ideas.getSnapshot().error || '随记保存未确认，请先检查随记库')
+      this.message(`已将 ${turns.length} 轮合并到一条随记`)
+    } else if (destination === 'copy') {
+      if (!await writeSessionClipboard(content)) throw new Error('复制失败，请尝试导出')
+      this.message('已复制 Markdown')
+    } else {
+      const link = document.createElement('a')
+      link.download = `${title}.md`
+      link.href = URL.createObjectURL(new Blob([content],{type:'text/markdown;charset=utf-8'}))
+      document.body.append(link)
+      try { link.click() } finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(link.href),60000) }
+      this.message('已请求下载，如未弹出可选择复制 Markdown')
+    }
+  }
   async menu(sessionId: string, turn: number, x: number, y: number) {
     this.popup?.remove()
     const panel = this.popup = document.createElement('div')
@@ -112,23 +140,30 @@ export class TurnActions {
       await this.update({type:'star', sessionId, turn, starred:!mark?.starred})
       this.message(`第 ${turn} 轮已${mark?.starred ? '取消收藏' : '收藏'}`)
     })
-    action('修改大纲标题', () => {
-      heading.textContent = `第 ${turn} 轮 · 大纲标题`
-      const input = document.createElement('input')
-      input.value = title
-      input.maxLength = 120
-      input.placeholder = '留空恢复原提问'
-      input.setAttribute('aria-label','大纲标题')
+    const edit = (field:'title'|'note'|'chapter', label:string, name:string, hint:string) => action(label, () => {
+      heading.textContent = `第 ${turn} 轮 · ${name}`
+      const input = field === 'note' ? document.createElement('textarea') : document.createElement('input')
+      input.value = mark?.[field] ?? ''
+      input.maxLength = field === 'note' ? 2000 : 120
+      input.placeholder = hint
+      input.setAttribute('aria-label',name)
       panel.replaceChildren(heading, input)
-      const save = action('保存标题', async () => {
+      const save = action(field === 'title' ? '保存标题' : `保存${name}`, async () => {
         save.disabled = true
-        try { await this.update({type:'title', sessionId, turn, title:input.value}); panel.remove(); this.message('大纲标题已更新') }
+        try {
+          const value = input.value.trim()
+          await this.update(field === 'title' ? {type:'title',sessionId,turn,title:value} : field === 'note' ? {type:'note',sessionId,turn,note:value} : {type:'chapter',sessionId,turn,chapter:value})
+          panel.remove(); this.message(field === 'chapter' && value ? '已保存，在大纲「章节」中查看' : `${name}已更新`)
+        }
         catch (error) { save.disabled = false; heading.textContent = '保存失败，请重试'; this.report(error) }
       }, false)
       action('取消', () => {})
-      input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); save.click() } }
+      input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing && (field !== 'note' || event.metaKey || event.ctrlKey)) { event.preventDefault(); save.click() } }
       position(); input.focus(); input.select()
     }, false)
+    edit('title','修改大纲标题','大纲标题','留空恢复原提问')
+    edit('note',mark?.note ? '编辑备注' : '添加备注','备注','补充说明，留空删除备注')
+    edit('chapter',mark?.chapter ? '编辑章节' : '从这里新建章节','章节','章节名，留空移除分界')
     panel.append(document.createElement('hr'))
     action('复制我的提问', () => this.export(sessionId, turn, title, 'prompt'))
     action('复制 AI 回答', () => this.export(sessionId, turn, title, 'response'))
