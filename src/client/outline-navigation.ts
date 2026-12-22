@@ -2,6 +2,16 @@ import type { Heading, Turn } from '../shared/outline.ts'
 
 export interface Place { turn: number; key?: string; offset: number }
 
+/** 大纲跟随和阅读记忆共用同一帧的主会话测量。 */
+const measured = new WeakMap<HTMLElement,{stamp:number;top:number;place?:Place}>()
+export function readingAtFrame(box:HTMLElement,stamp:number) {
+  const last=measured.get(box), top=box.scrollTop
+  if (last && last.stamp===stamp && last.top===top) return last.place
+  const place=reading(box)
+  measured.set(box,{stamp,top,place})
+  return place
+}
+
 /** 只处理对应主会话，避免侧聊或隐藏窗口中出现相同轮次。 */
 export function viewport(sessionId: string) {
   const root = [...document.querySelectorAll<HTMLElement>('[data-conversation-session]')].find(node =>

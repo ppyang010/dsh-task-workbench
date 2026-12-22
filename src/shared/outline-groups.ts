@@ -1,6 +1,18 @@
 import { formatTurn, type Artifact, type Mark, type Turn } from './outline.ts'
 
 export type GroupMode = 'all' | 'chapter' | 'date' | 'files'
+
+/** 按筛选后的升序轮次定位，不改变聊天当前轮次。 */
+export function artifactTarget(items:readonly {row:{turn:number}}[],current?:number) {
+  if (current===undefined) return items.at(-1)?.row.turn
+  let lo=0,hi=items.length
+  while (lo<hi) {
+    const mid=(lo+hi)>>>1
+    if (items[mid].row.turn<=current) lo=mid+1
+    else hi=mid
+  }
+  return items.at(lo-1)?.row.turn
+}
 export function dayLabel(time?: number, now = new Date()) {
   if (!time || !Number.isFinite(new Date(time).getTime())) return '日期未知'
   const date = new Date(time), yesterday = new Date(now)
@@ -21,12 +33,30 @@ export function artifactType(path: string) {
 export function artifacts(row: Turn) {
   const files = new Map<string, Artifact>()
   for (const item of row.files ?? []) files.set(item.path,item)
-  for (const match of row.response.matchAll(/!?\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^\s)]+))\)/g)) {
+  if (!row.response.includes('](')) return [...files.values()]
+  for (const match of row.response.matchAll(/!?\[([^\[\]\n]*)\]\((?:<([^>\n]+)>|([^\s)]+))\)/g)) {
     const path = (match[2] || match[3]).replace(/#L\d+(?:-L?\d+)?$/,'')
     if (!/^(?:\/(?!\/)|[a-z]:[\\/]|\.\.?\/)/i.test(path) || !/\.[a-z0-9]{1,12}$/i.test(path)) continue
     if (!files.has(path)) files.set(path,{path,description:match[1]})
   }
   return [...files.values()]
+}
+
+/** 每个大纲实例只保留最近一版索引，增量更新时跳过内容未变的轮次。 */
+export function createArtifactIndex() {
+  let cache = new Map<number,{response:string;files:Turn['files'];items:Artifact[]}>()
+  return (rows:Turn[])=>{
+    const next = new Map<number,{response:string;files:Turn['files'];items:Artifact[]}>()
+    const result = new Map<number,Artifact[]>()
+    for (const row of rows) {
+      const old=cache.get(row.turn)
+      const entry=old && old.response===row.response && old.files===row.files ? old : {response:row.response,files:row.files,items:artifacts(row)}
+      next.set(row.turn,entry)
+      if(entry.items.length) result.set(row.turn,entry.items)
+    }
+    cache=next
+    return result
+  }
 }
 
 const pad = (n:number) => String(n).padStart(2,'0')

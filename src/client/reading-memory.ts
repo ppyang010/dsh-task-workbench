@@ -1,4 +1,4 @@
-import { locate, reading, viewport, type Place } from './outline-navigation.ts'
+import { locate, readingAtFrame, viewport, type Place } from './outline-navigation.ts'
 import { RPC_NAMESPACE } from '../shared/model.ts'
 
 /** 阅读位置只在本机缓存节点标识和偏移，不保存聊天正文。已在底部时沿用原生跟随。 */
@@ -19,11 +19,11 @@ export function installReadingMemory(ctx:any) {
     try { localStorage.setItem(key,JSON.stringify([...positions].slice(-100))) } catch { /* 保留窗口内位置 */ }
   }
   let frame = 0
-  function record(target:HTMLElement) {
+  function record(target:HTMLElement,stamp:number) {
     if (pending || !id) return
     const box = viewport(id)
     if (!box || box !== target || box.scrollHeight <= box.clientHeight) return
-    const place = reading(box)
+    const place = readingAtFrame(box,stamp)
     if (!place?.turn) return
     positions.delete(id)
     if (box.scrollHeight-box.clientHeight-box.scrollTop>32) positions.set(id,place)
@@ -66,7 +66,7 @@ export function installReadingMemory(ctx:any) {
   document.addEventListener('scroll',event=>{
     const target = event.target
     if (!pending && !frame && target instanceof HTMLElement && target.hasAttribute('data-conversation-scroll')) {
-      frame=requestAnimationFrame(()=>{ frame=0; record(target) })
+      frame=requestAnimationFrame(stamp=>{ frame=0; record(target,stamp) })
     }
   },options)
   window.addEventListener('pagehide',flush,options)

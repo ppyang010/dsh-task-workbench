@@ -49,7 +49,7 @@ export class TurnActions {
     this.cache.set(sessionId, {revision, items: new Map(marks.map(mark => [mark.turn, mark]))})
     for (const notify of this.listeners) notify()
   }
-  private message(text: string) {
+  message(text: string) {
     if (this.lifetime.signal.aborted) return
     clearTimeout(this.timer)
     this.toast?.remove()

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { TurnActions } from '../turn-actions.ts'
 import { RPC_NAMESPACE } from '../../shared/model.ts'
 import { answerPreview, exactTurn, headings, matchTurn, mergeTurns, outlineMode, type Heading, type Turn } from '../../shared/outline.ts'
-import { locate, reading, viewport, type Place } from '../outline-navigation.ts'
+import { locate, reading, readingAtFrame, viewport, type Place } from '../outline-navigation.ts'
 import { HEADER_SLOT } from '../header-entry.tsx'
-import { groupsFor, artifacts, artifactType, turnClock, type GroupMode } from '../../shared/outline-groups.ts'
-import { writeSessionClipboard } from '../session-copy.tsx'
+import { groupsFor, createArtifactIndex, artifactTarget, artifactType, turnClock, type GroupMode } from '../../shared/outline-groups.ts'
+import { artifactAddress, sessionPath } from '../artifact-preview.ts'
+import { ArtifactImage, ArtifactList } from './ArtifactList.tsx'
 
 const kind = 'dtw-outline'
 const tabId = 'ppyang010-task-workbench-outline'
@@ -16,11 +17,12 @@ interface Props {
   sessionId: string
   shown: boolean
   previews: Turn[]
+  preview(path:string):Promise<void>
   load(seq: number): Promise<unknown>
   fetchRows(signal: AbortSignal): Promise<{ rows: Turn[]; partial: boolean }>
 }
 
-function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props) {
+function Outline({ sessionId, shown, previews, load, fetchRows, actions, preview }: Props) {
   const marks = useSyncExternalStore(actions.subscribe, () => actions.snapshot(sessionId))
   const [stars, setStars] = useState(false)
   const mode = useSyncExternalStore(actions.subscribe, actions.getMode)
@@ -86,15 +88,17 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
   const exact = exactTurn(key)
   const groups = useMemo(()=>groupsFor(rows,marks,grouping,today),[rows,marks,grouping,today])
   const clocks = useMemo(()=>mode==='preview' && grouping!=='files' ? new Map(rows.map(r=>[r.turn,turnClock(r.time)])) : undefined,[rows,mode,grouping])
-  const files = useMemo(()=>grouping==='files' ? new Map(rows.map(row=>[row.turn,artifacts(row)])) : undefined,[rows,grouping])
+  const indexFiles = useMemo(createArtifactIndex,[])
+  const notify = useMemo(()=>actions.message.bind(actions),[actions])
+  const files = useMemo(()=>grouping==='files' ? indexFiles(rows) : undefined,[rows,grouping,indexFiles])
   const count = useMemo(() => rows.filter(row => marks.get(row.turn)?.starred).length, [rows, marks])
   const tree = useMemo(() => mode === 'tree' ? new Map(rows.map(row => [row.turn, headings(row.response)])) : undefined, [rows, mode])
   const visible = useMemo(() => rows.filter(row => {
     const mark = marks.get(row.turn)
+    if (files && !files.has(row.turn)) return false
     if (exact !== undefined) return row.turn===exact
     if (stars && !mark?.starred) return false
     const items = files?.get(row.turn)
-    if (files && !items?.length) return false
     return matchTurn(row,key,mark?.title) || [mark?.note,mark?.chapter].some(v=>v?.toLowerCase().includes(key)) ||
       items?.some(file=>`${file.path} ${file.description ?? ''} ${artifactType(file.path)}`.toLowerCase().includes(key))
   }).map(row => ({
@@ -102,6 +106,19 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
     promptAt: key ? row.prompt.toLowerCase().indexOf(key) : -1,
     answerAt: key ? row.response.toLowerCase().indexOf(key) : -1,
   })), [rows, key, tree, stars, marks, exact, files])
+  const fileCount = useMemo(()=>files ? visible.reduce((n,item)=>n+(files.get(item.row.turn)?.length ?? 0),0) : 0,[files,visible])
+  const fileTurn = shown && files && follow && !key ? artifactTarget(visible,current) : undefined
+  // 只滚动产物列表。同一段无产物的对话共用一个目标，避免打断手动浏览。
+  useLayoutEffect(()=>{
+    const box=list.current
+    if (!box || fileTurn===undefined) return
+    const target=box.querySelector<HTMLElement>(`[data-outline-turn="${fileTurn}"]`)
+    if (!target) return
+    const a=target.getBoundingClientRect(), b=box.getBoundingClientRect()
+    if (a.top<b.top || a.bottom>b.bottom) {
+      box.scrollTop+=a.top-b.top-Math.max(0,Math.min(b.height/3,b.height-a.height-8))
+    }
+  },[fileTurn,stars,mode,visible.length,fileCount])
   const sections = useMemo(()=>{
     const result = new Map<string,typeof visible>()
     for (const item of visible) {
@@ -133,10 +150,10 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
   useEffect(() => {
     if (!shown) return
     let frame = 0
-    const update = () => {
+    const update = (stamp?:number) => {
       frame = 0
       const box = viewport(sessionId)
-      if (box) setCurrent(reading(box)?.turn)
+      if (box) setCurrent((stamp===undefined ? reading(box) : readingAtFrame(box,stamp))?.turn)
     }
     const scroll = (event: Event) => {
       if (!frame && event.target instanceof HTMLElement && event.target.hasAttribute('data-conversation-scroll')) frame = requestAnimationFrame(update)
@@ -157,7 +174,7 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
       return
     }
     if (manualFold.current) { manualFold.current=false; return }
-    if (!follow || key) return
+    if (!follow || key || grouping==='files') return
     const box = list.current, active = box.querySelector<HTMLElement>('[aria-current="location"]')
     if (!active) return
     const a = active.getBoundingClientRect(), b = box.getBoundingClientRect()
@@ -197,7 +214,7 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
   const prior = previous && rows.find(t => t.turn === previous.turn)
   const next = future.at(-1), nextRow = next && rows.find(t=>t.turn===next.turn)
   const notice = error || (busy !== undefined ? `正在定位第 ${busy} 轮…` : loading ? '正在读取会话…' : status)
-  return <section className="dtw-outline" data-mode={mode} aria-label="会话大纲">
+  return <section className="dtw-outline" data-mode={mode} data-view={grouping} aria-label="会话大纲">
     <header className="dtw-outline-tools"><select aria-label="大纲显示方式" value={mode} onChange={e => {
       void actions.update({type:'mode', sessionId, mode:outlineMode.parse(e.target.value)}).catch(actions.report)
     }}>
@@ -217,16 +234,20 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
       return row && <button key={turn} onClick={()=>{setHistoryOpen(false);void go(row)}}>#{turn}　{marks.get(turn)?.title || row.prompt.slice(0,70) || '查看本轮'}</button>
     })}</div>}
     <div className="dtw-views">
-      {(['all','chapter','date','files'] as const).map((v,i)=><button type="button" key={v} aria-pressed={grouping===v} onClick={()=>{setGrouping(v);if(v==='date')setOpenDates(undefined);if(list.current)list.current.scrollTop=0}}>{['全部','章节','日期','产物'][i]}</button>)}
+      {(['all','chapter','date','files'] as const).map((v,i)=><button type="button" key={v} aria-pressed={grouping===v} onClick={()=>{
+        setGrouping(v)
+        if (v==='date') setOpenDates(undefined)
+        if (list.current && v!=='files') list.current.scrollTop=0
+      }}>{['全部','章节','日期','产物'][i]}</button>)}
       <button type="button" disabled={exporting} onClick={()=>{setSelection(selection ? undefined : new Set());setError('')}}>{selection?'取消':'多选'}</button>
     </div>
     <label className="dtw-outline-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-      <input type="search" aria-label="搜索当前会话" placeholder="搜索标题、问答或 #轮次" value={query} onChange={e => { setQuery(e.target.value); setFoldedHits(new Set()); if (list.current) list.current.scrollTop = 0 }}
+      <input type="search" aria-label="搜索当前会话" placeholder={files?'搜索文件名、类型、问答或 #轮次':'搜索标题、问答或 #轮次'} value={query} onChange={e => { setQuery(e.target.value); setFoldedHits(new Set()); if (list.current) list.current.scrollTop = 0 }}
         onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && key && visible[0]) { e.preventDefault(); void go(visible[0].row) } }} />
       {exact !== undefined && <button type="button" disabled={!visible.length} onClick={() => void go(visible[0].row)}>跳转</button>}
     </label>
-    <div className="dtw-outline-meta"><span>{key || stars ? `${visible.length} / ` : ''}{rows.length} 轮</span>
+    <div className="dtw-outline-meta"><span>{files ? `${fileCount} 个文件 · ${visible.length} 轮` : `${key || stars ? `${visible.length} / ` : ''}${rows.length} 轮`}</span>
       <button type="button" disabled={exact !== undefined} aria-pressed={stars && exact === undefined} title="只看收藏" onClick={() => { setStars(!stars); if (list.current) list.current.scrollTop = 0 }}>★ 收藏 {count}</button>
       <label><input type="checkbox" checked={follow} onChange={e => {
         if (!e.target.checked && grouping==='date' && !openDates) setOpenDates(expanded)
@@ -256,7 +277,7 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
     {notice && <small role="status">{notice}</small>}
     <div className="dtw-outline-list" ref={list}>
       {grouping==='chapter' && ![...marks.values()].some(mark=>mark.chapter) && <p>在轮次「⋯」中选择「从这里新建章节」</p>}
-      {!visible.length && !loading && <p>{exact !== undefined ? '当前会话没有这一轮' : key ? '未找到匹配的问答' : files ? '没有可索引的交付文件或本地文件链接' : stars ? '点击提问旁的星号收藏本轮' : '暂无对话轮次'}</p>}
+      {!visible.length && !loading && <p>{files ? '没有匹配的产物' : exact !== undefined ? '当前会话没有这一轮' : key ? '未找到匹配的问答' : stars ? '点击提问旁的星号收藏本轮' : '暂无对话轮次'}</p>}
       {sections.map(({group,id,items})=>{
         const date = grouping==='date'
         const folded = !!group && !key && (date ? !expanded.has(id) : collapsed.has(id))
@@ -290,7 +311,7 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
           const start = Math.max(0, at - 8)
           return <>{start > 0 && '…'}{text.slice(start,at)}<mark>{text.slice(at,at+key.length)}</mark>{text.slice(at+key.length,at+key.length+120)}</>
         }
-        return <div key={row.turn} className="dtw-outline-row" data-outline-turn={row.turn}>
+        return <div key={row.turn} className="dtw-outline-row" data-outline-turn={row.turn} style={files ? {containIntrinsicBlockSize:`auto ${68+39*files.get(row.turn)!.length}px`} : undefined}>
           <div className="dtw-outline-line" onContextMenu={e => { e.preventDefault(); e.stopPropagation(); void actions.menu(sessionId, row.turn, e.clientX, e.clientY) }}>
             {selection && <input type="checkbox" disabled={exporting} aria-label={`选择第 ${row.turn} 轮`} checked={selection.has(row.turn)} onChange={()=>{
               const copy=new Set(selection);if(copy.has(row.turn))copy.delete(row.turn);else copy.add(row.turn);setSelection(copy)
@@ -314,10 +335,7 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions }: Props
             }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>}
           </div>
           {mark?.note && <button className="dtw-note" title={mark.note} onClick={e=>void actions.menu(sessionId,row.turn,e.clientX,e.clientY)}>备注 · {excerpt(mark.note,key ? mark.note.toLowerCase().indexOf(key) : -1)}</button>}
-          {files?.get(row.turn)?.map(file=><div className="dtw-file" key={file.path}>
-            <button title={`${file.description ?? ''}\n${file.path}\n点击定位来源`} onClick={()=>void go(row)}>{artifactType(file.path)} · {file.path.split(/[\\/]/).pop()}</button>
-            <button title="复制文件路径" onClick={async()=>{setError(await writeSessionClipboard(file.path)?'已复制路径':'复制失败')}}>复制路径</button>
-          </div>)}
+          {files && <ArtifactList files={files.get(row.turn)!} preview={preview} notify={notify}/>}
           {open && titles.length > 0 && <div className="dtw-outline-children">
             {titles.map(title => <button type="button" className="dtw-outline-heading" key={title.index} style={{paddingInlineStart: 12 + (title.level - 1) * 10}} onClick={() => void go(row, undefined, title)}>{title.title}</button>)}
           </div>}
@@ -361,8 +379,17 @@ export function registerOutline(ctx: any, actions: TurnActions) {
   }) => {
     const { tab } = useTabInfo()
     const data = useProjection('turnOutline')
-    return <Outline key={sessionId} actions={actions} sessionId={sessionId} shown={tab.visible} previews={Array.isArray(data) ? data : empty}
-      load={async seq => {
+    const [image,setImage]=useState<string>()
+    useEffect(()=>{setImage(undefined)},[sessionId,tab.visible])
+    const preview = useMemo(()=>async (path:string)=>{
+      const absolute=sessionPath(ctx,sessionId,path)
+      if (artifactType(path)==='图片') {setImage(absolute);return}
+      const pane=ctx.get('sidebarRight')
+      if (!pane?.openResource) throw new Error('文件预览暂不可用，请复制路径查看')
+      await pane.openResource(artifactAddress(sessionId,absolute))
+    },[sessionId])
+    return <><Outline key={sessionId} actions={actions} sessionId={sessionId} shown={tab.visible} previews={Array.isArray(data) ? data : empty}
+      preview={preview} load={async seq => {
         const session = ctx.get('sessions').binding(sessionId)?.session
         if (!session?.loadThrough) throw new Error('当前会话不支持历史加载')
         await session.loadThrough(seq)
@@ -371,6 +398,8 @@ export function registerOutline(ctx: any, actions: TurnActions) {
         if (!reply?.ok || !reply.value?.ok) throw new Error('读取失败')
         return reply.value.value
       }} />
+      {image && tab.visible && <ArtifactImage path={image} close={()=>setImage(undefined)}/>}
+    </>
   }
   const Entry = ({sessionId}: {sessionId: string}) => {
     const [failed, setFailed] = useState(false)
