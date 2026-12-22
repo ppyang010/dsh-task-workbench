@@ -11,6 +11,7 @@ import { registerOutline } from './ui/Outline.tsx'
 import { TurnActions } from './turn-actions.ts'
 import { installReadingMemory } from './reading-memory.ts'
 import { registerSessionCopy } from './session-copy.tsx'
+import { registerWorkspaceModels } from './ui/DefaultModelSettings.tsx'
 import { installChatBackground } from './chat-background.ts'
 import { installChatAvatars } from './chat-avatars.ts'
 import { installChatMarkers } from './chat-markers.ts'
@@ -20,9 +21,9 @@ export const name = 'ppyang010-task-workbench/client'
 export const inject = ['slots', 'connection', 'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'layout']
 export function apply(ctx: any): void {
   try {
-    const controller = new BoardController(ctx.get('connection').rpc, createRuntime(ctx))
     const ideas = new IdeasController(ctx.get('connection').rpc)
     const ideaConversation = createIdeaConversation(ctx, ideas)
+    const controller = new BoardController(ctx.get('connection').rpc, createRuntime(ctx), () => ideaConversation.workspaces())
     const groupOrder = new GroupOrderController(ctx.get('connection').rpc)
     const sheet = document.createElement('style')
     sheet.dataset.dshTaskWorkbench = ''
@@ -78,6 +79,10 @@ export function apply(ctx: any): void {
       const menus = ctx.get('contextMenus')
       if (menus) disposers.push(registerSessionCopy(menus))
     } catch { console.warn('[dsh-task-workbench] 复制名称菜单不可用，保留原生复制') }
+    try {
+      const menus = ctx.get('contextMenus')
+      if (menus) disposers.push(registerWorkspaceModels(menus, slots, controller))
+    } catch { console.warn('[dsh-task-workbench] 请从工作台设置选择工作区默认模型') }
     ctx.effect(() => () => { for (const dispose of disposers.reverse()) dispose() })
   } catch {
     // 客户端插件挂载失败不阻断 DSH 本身启动，控制台保留可定位的标识。

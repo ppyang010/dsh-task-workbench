@@ -700,7 +700,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     {modal?.type === 'add' && <AddDialog sessions={state.sessions} watchedIds={watchedIds} initialColumn={modal.columnId} busy={busy} offline={!state.connected} runtimeReady={state.runtimeReady} error={error} onClose={closeModal} onRefresh={() => { void refresh() }} onAdd={addSessions} />}
     {modal?.type === 'settings' && <Dialog title="工作台设置" description="设置新会话默认模型、自动纳入、看板显示、聊天头像和背景。" busy={busy} onClose={closeModal} className="dtw-dialog-settings">
       <div className="dtw-settings">
-        <DefaultModelSettings selection={state.board.settings.defaultModelSelection} enabled={state.board.settings.lockDefaultModel}
+        <DefaultModelSettings workspaces={controller.modelWorkspaces} overrides={state.board.workspaceModels} selection={state.board.settings.defaultModelSelection} enabled={state.board.settings.lockDefaultModel}
           disabled={disabled} connected={state.connected} loadCatalog={controller.loadModelCatalog} command={command} />
         {controller.suggestTitle && <TitleSettings value={state.board.titleOptions} disabled={disabled} command={command} />}
         {controller.controlRecent && <RecentSettings state={state} control={controller.controlRecent} />}

@@ -5,6 +5,7 @@ import { directTitleRequest, titleKey, titleRequest } from '../shared/title.ts'
 import type { SummaryServices } from './session-idea-draft.ts'
 import { RPC_NAMESPACE } from '../shared/model.ts'
 import { installDefaultModelLock } from './default-model-lock.ts'
+import { installWorkspaceModels, openModelRecords } from './workspace-model.ts'
 import { openWatchStore, WorkbenchError } from './store.ts'
 import { WorkbenchService, type HostServices } from './service.ts'
 import { openConfiguredIdeasStore } from './obsidian-ideas.ts'
@@ -70,10 +71,34 @@ class WorkbenchRemote extends TypertRemoteService {
 }
 export function apply(ctx: any): void {
   const opened = openWatchStore(ctx.get('storageDomain'))
+  const modelRecords = openModelRecords(ctx.get('storageDomain'))
+  void modelRecords.catch(() => ctx.logger?.warn('工作区模型自动选择记录不可用'))
   let validateDefaultModel: HostServices['validateDefaultModel']
+  let workspaceModelsReady = false
   let services: SummaryServices = {}
   const titles = new TitleSuggestions(() => services)
   ctx.inject(['agentDefaultModel', 'llm'], (modelCtx: any) => {
+    modelCtx.inject(['sessionController', 'agents'], (scope: any) => {
+      scope.effect(async () => {
+        const { store } = await opened
+        try {
+          const dispose = installWorkspaceModels(scope.get('sessionController'), {
+            records: await modelRecords,
+            getAgent: id => scope.get('agents').get(id),
+            workspace: path => ctx.get('workspaceRegistry').list().find((w: { path: string }) => w.path === path)?.id,
+            selection: id => store.workspaceModel(id),
+            global: () => modelCtx.get('agentDefaultModel').currentSelection(),
+            validate: async (selection, workspaceId) => {
+              if (!validateDefaultModel) throw new Error('模型服务尚未就绪')
+              await validateDefaultModel(selection, workspaceId)
+            },
+            warn: () => ctx.logger?.warn('工作区模型暂不可用，保留原生默认选择'),
+          })
+          workspaceModelsReady = true
+          return () => { workspaceModelsReady = false; dispose() }
+        } catch { ctx.logger?.warn('工作区默认模型未接入原生新建会话入口') }
+      }, '工作区默认模型')
+    })
     modelCtx.effect(() => {
       const query = ctx.get('sessionQuery')
       const models = modelCtx.get('agentDefaultModel')
@@ -85,9 +110,13 @@ export function apply(ctx: any): void {
       const { store } = await opened
       try {
         const dispose = installDefaultModelLock(modelCtx.get('agentDefaultModel'), () => store.lockedModelSelection)
-        validateDefaultModel = async selection => {
+        validateDefaultModel = async (selection, workspaceId) => {
           const llm = modelCtx.get('llm')
-          try { await llm.resolveCallConfig(selection) }
+          if (workspaceId && !workspaceModelsReady) throw new WorkbenchError('unavailable', '工作区模型服务尚未就绪')
+          try {
+            if (workspaceId && !await llm.isModelInCatalog(selection.provider, selection.model)) throw new Error('模型不在目录中')
+            await llm.resolveCallConfig(selection)
+          }
           catch { throw new WorkbenchError('model_unavailable', '所选模型或推理强度当前不可用，请检查模型提供方配置') }
         }
         return () => { validateDefaultModel = undefined; dispose() }
@@ -98,9 +127,9 @@ export function apply(ctx: any): void {
   })
   const ready = opened.then(({ store }) => new WorkbenchService(store, {
     sessionQuery: ctx.get('sessionQuery'), workspaceRegistry: ctx.get('workspaceRegistry'),
-    validateDefaultModel: async selection => {
+    validateDefaultModel: async (selection, workspaceId) => {
       if (!validateDefaultModel) throw new WorkbenchError('unavailable', '当前 DSH 未提供默认模型锁定所需的服务')
-      await validateDefaultModel(selection)
+      await validateDefaultModel(selection, workspaceId)
     },
   } as HostServices))
   void ready.catch(() => { ctx.logger?.warn('我的关注初始化失败，未重置已有数据') })
@@ -133,6 +162,7 @@ export function apply(ctx: any): void {
   ctx.effect(() => async () => {
     stopped = true
     await stopWatching?.()
+    try { await (await modelRecords).close() } catch { /* 初始化失败已记录。 */ }
     try { await (await marks).close() } catch { /* 继续释放其余存储 */ }
     try { await (await recent).close() } catch { /* 独立存储不可用时继续释放其余服务。 */ }
     try { await (await openedGroupOrder).close() } catch { /* 分组顺序初始化失败，不覆盖其他数据。 */ }

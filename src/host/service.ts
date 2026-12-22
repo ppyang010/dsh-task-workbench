@@ -9,7 +9,7 @@ export interface HostServices {
     readTitle?(id: string): Promise<{ title: string; source: { kind: string } } | undefined>
   }
   workspaceRegistry: { archivedSessionIds: readonly string[]; list?(): readonly { id: string; sessionIds: readonly string[] }[] }
-  validateDefaultModel?(selection: ModelSelection): Promise<void>
+  validateDefaultModel?(selection: ModelSelection, workspaceId?: string): Promise<void>
 }
 export function isChildSession(header: SessionHeader): boolean {
   // 普通 fork 也有 parentSession，必须看 origin/delegationDepth，不能仅凭父会话排除。
@@ -43,10 +43,12 @@ export class WorkbenchService {
         throw new WorkbenchError('position_conflict', '会话所属工作区已变化，请刷新后重试')
       }
     }
-    if (request.type === 'defaultModelLock' || request.type === 'defaultModelSelection') {
+    if (request.type === 'defaultModelLock' || request.type === 'defaultModelSelection' || request.type === 'workspaceModel') {
       return this.store.configureDefaultModel(request, async selection => {
         if (!this.services.validateDefaultModel) throw new WorkbenchError('unavailable', '当前 DSH 未提供默认模型锁定所需的服务')
-        await this.services.validateDefaultModel(selection)
+        const id = request.type === 'workspaceModel' ? request.workspaceId : undefined
+        if (id && !this.services.workspaceRegistry.list?.().some(item => item.id === id)) throw new WorkbenchError('invalid_input', '工作区已不存在，请重新选择')
+        await this.services.validateDefaultModel(selection, id)
       })
     }
     if (request.type !== 'add' && request.type !== 'restore') return this.store.command(request)

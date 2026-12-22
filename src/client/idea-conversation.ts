@@ -72,7 +72,7 @@ type Result<T> = { ok: true; value: T } | { ok: false; error: { code?: string; m
 
 export function createIdeaConversation(ctx: RuntimeContext, ideas: IdeasControllerFace) {
   const sessions = ctx.get('sessions') as {
-    create(options: { workspaceId?: string }): Promise<Result<{ sessionId: string }>>
+    create(options: { workspaceId?: string }): Promise<string | Result<{ sessionId: string }>>
     using<T>(id: string, options: { source: string }, handler: (ref: { binding: { session: {
       prompt(content: Array<{ type: 'text'; text: string }>, mode: 'queue', signal: undefined, requestId: string): Promise<Result<unknown>>
     } } }) => Promise<T>): Promise<T>
@@ -84,12 +84,13 @@ export function createIdeaConversation(ctx: RuntimeContext, ideas: IdeasControll
       const catalog = workspaces.list.getSnapshot()
       if (catalog.phase !== 'ready') throw new Error('工作区目录尚未就绪，请稍后重试。')
       const sessionId = navigation.selection.getSnapshot().sessionId
-      const items = catalog.items.map(item => ({ id: item.workspaceId, title: item.title || item.path?.split(/[\\/]/).filter(Boolean).at(-1) || item.workspaceId }))
+      const items = catalog.items.map(item => ({ id: item.workspaceId, path: item.path, title: item.title || item.path?.split(/[\\/]/).filter(Boolean).at(-1) || item.workspaceId }))
       return { items, current: catalog.items.find(item => sessionId && item.sessionIds.includes(sessionId))?.workspaceId ?? items[0]?.id ?? '' }
     },
     create: async workspaceId => {
       if (typeof sessions.create !== 'function') throw new Error('当前 DSH 版本不支持从随记新建会话。')
       const result = await sessions.create(workspaceId ? { workspaceId } : {})
+      if (typeof result === 'string') return { sessionId: result }
       if (!result.ok) {
         if (result.error.code === 'session/workspace-attach-failed' && result.error.details?.sessionId) {
           return { sessionId: result.error.details.sessionId, workspaceAttachFailed: true }

@@ -41,7 +41,7 @@ export class BoardController implements BoardControllerFace {
   }
   collapseRecent = (collapsed: boolean) => this.syncRecent({ type: 'collapse', collapsed })
   controlRecent = (request: RecentControl) => this.syncRecent(request)
-  constructor(private rpc: RemoteFace, private runtime: RuntimeFace) {}
+  constructor(private rpc: RemoteFace, private runtime: RuntimeFace, readonly modelWorkspaces?: BoardControllerFace['modelWorkspaces']) {}
   getSnapshot = (): ClientState => this.state
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   private patch(patch: Partial<ClientState>): void {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { registerOutline, toggleOutline } from '../src/client/ui/Outline.tsx'
+import { HEADER_OPTIONS } from '../src/client/header-entry.tsx'
 
 function sidebar(expanded: boolean, active: string, sessions: string[]) {
   const calls: string[] = []
@@ -53,7 +54,10 @@ test('右栏、添加页和聊天顶部使用同一个大纲，卸载时释放�
     } },
     slots: {
       inject: (_name: string, mount: () => unknown) => mount(),
-      register: ({name,key,id}: any) => track(`${name}/${key ?? id}`),
+      register: ({name,key,id,order}: any) => {
+        if (name === HEADER_OPTIONS.name) assert.deepEqual([HEADER_OPTIONS.order, 12, order], [11, 12, 13], '工作台、侧边、大纲依次排列')
+        return track(`${name}/${key ?? id}`)
+      },
     },
   }
   const dispose = registerOutline({ get: (name: string) => ctx[name] }, {} as Parameters<typeof registerOutline>[1])

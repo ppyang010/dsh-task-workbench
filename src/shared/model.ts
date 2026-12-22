@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const VERSION = '0.39.4'
+export const VERSION = '0.40.1'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
@@ -34,7 +34,8 @@ export const LOCKED_DEFAULT_MODEL = { provider: 'magpie-responses', model: 'code
 const modelIdSchema = z.string().min(1).max(256).refine(value => value.trim() === value)
 export const modelSelectionSchema = z.object({ provider: modelIdSchema, model: modelIdSchema, reasoningEffort: modelIdSchema.optional() }).strict()
 export type ModelSelection = z.infer<typeof modelSelectionSchema>
-export const modelCatalogSchema = z.object({ groups: z.array(z.object({
+const workspaceKey = z.string().trim().min(1).max(300).regex(/^[^\u0000-\u001f\u007f]+$/)
+export const modelCatalogSchema = z.object({ default: modelSelectionSchema.optional().catch(undefined), groups: z.array(z.object({
   id: modelIdSchema,
   name: z.string(),
   models: z.array(z.object({
@@ -67,6 +68,7 @@ export const defaultTitleOptions: TitleOptions = { focus: false, completed: fals
 const titleRecord = z.object({ sessionId: sessionIdSchema, previous: z.string().min(1).max(4096), applied: z.string().min(1).max(80) }).strict()
 export type TitleRecord = z.infer<typeof titleRecord>
 export const stateSchema = z.object({
+  workspaceModels: z.array(z.object({ workspaceId: workspaceKey, selection: modelSelectionSchema }).strict()).max(20000).optional(),
   titleOptions: titleOptionsSchema.optional(),
   titleHistory: z.array(titleRecord).max(20000).optional(),
   schemaVersion: z.literal(1),
@@ -116,6 +118,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('settings'), autoCollect: z.boolean() }).strict(),
   z.object({ type: z.literal('defaultModelLock'), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('defaultModelSelection'), selection: modelSelectionSchema }).strict(),
+  z.object({ type: z.literal('workspaceModel'), workspaceId: workspaceKey, selection: modelSelectionSchema.nullable() }).strict(),
   z.object({ type: z.literal('sidechatSettings'), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('copySettings'), includeName: z.boolean() }).strict(),
   z.object({ type: z.literal('chatBackground'), value: chatBackgroundSchema }).strict(),
@@ -174,6 +177,7 @@ export interface ClientState {
 export interface ArchiveItemResult { sessionId: string; title: string; ok: boolean; message: string }
 export interface ArchiveBatchResult { items: ArchiveItemResult[]; syncWarning?: string }
 export interface BoardControllerFace {
+  modelWorkspaces?(): { current: string; items: { id: string; title: string; path?: string }[] }
   controlRecent?(request: RecentControl): void
   collapseRecent?(collapsed: boolean): void
   loadModelCatalog?(signal: AbortSignal): Promise<ModelCatalog>

@@ -25,8 +25,22 @@ export class WatchStore {
     const settings = this.state.settings
     return settings.lockDefaultModel ? { ...settings.defaultModelSelection } : undefined
   }
-  configureDefaultModel(request: Extract<Command, { type: 'defaultModelLock' | 'defaultModelSelection' }>, validate: (selection: ModelSelection) => Promise<void>): Promise<BoardState> {
+  workspaceModel(id: string): ModelSelection | undefined {
+    const entry = this.state.workspaceModels?.find(item => item.workspaceId === id)
+    return entry && { ...entry.selection }
+  }
+  configureDefaultModel(request: Extract<Command, { type: 'defaultModelLock' | 'defaultModelSelection' | 'workspaceModel' }>, validate: (selection: ModelSelection) => Promise<void>): Promise<BoardState> {
     return this.enqueue(async draft => {
+      if (request.type === 'workspaceModel') {
+        const entries = (draft.workspaceModels ?? []).filter(item => item.workspaceId !== request.workspaceId)
+        if (request.selection) {
+          await validate(request.selection)
+          entries.push({ workspaceId: request.workspaceId, selection: request.selection })
+        }
+        if (entries.length) draft.workspaceModels = entries
+        else delete draft.workspaceModels
+        return
+      }
       if (request.type === 'defaultModelSelection' || request.enabled) {
         await validate(request.type === 'defaultModelSelection' ? request.selection : draft.settings.defaultModelSelection)
       }
@@ -55,6 +69,7 @@ export class WatchStore {
     return this.enqueue(draft => this.apply(draft, request, allowedIds))
   }
   private apply(draft: BoardState, request: Command, allowedIds?: ReadonlySet<string>): void {
+    if (request.type === 'workspaceModel') throw new WorkbenchError('invalid_input', '请先校验工作区和模型')
     const now = this.clock()
     if (request.type === 'orderCards') {
       if (draft.revision !== request.expectedRevision) throw new WorkbenchError('position_conflict', '看板有更新，请刷新后重新排序')
