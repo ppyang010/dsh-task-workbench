@@ -4,14 +4,44 @@ import test from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { initialState, type BoardControllerFace, type ClientState, type SessionView, type WatchEntry } from '../../shared/model.js'
 import { AddDialog, MyFocusBoard } from './Board.js'
+import { OrganizeFocus } from './OrganizeFocus.tsx'
+import { workspaceList } from './WorkspaceFocus.tsx'
+import { orderByActivity, focusPreview, reviewCandidates, workspacePreview } from './board-helpers.js'
 import { titleRows } from './TitleBatch.tsx'
 import { afterSessionId, formatUpdatedAt, getAddDisabledReason, getBoardRows, groupWorkspaces, groupWorkspaceId, orderWorkspaceGroups, groupOrderStillCurrent, matchesRow, matchesSession, uniqueSessions, workspaceOptions } from './board-helpers.js'
 import { initialGroupOrder, type GroupOrderControllerFace } from '../../shared/group-order.ts'
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)('react-dom/server') as { renderToStaticMarkup: (element: ReactElement) => string }
 const entry = (sessionId: string, values: Partial<WatchEntry> = {}): WatchEntry => ({ sessionId, columnId: 'focus', note: '', source: 'manual', addedAt: 1, updatedAt: 1, version: 1, ...values })
-const session = (id: string, values: Partial<SessionView> = {}): SessionView => ({ id, title: `会话 ${id}`, workspaceId: 'work-1', workspaceTitle: '产品工作区', updatedAt: 1794400000000, status: 'idle', archived: false, missing: false, subagent: false, openable: true, ...values })
+const session = (id: string, values: Partial<SessionView> = {}): SessionView => ({ id, title: `会话 ${id}`, workspaceId: 'work-1', workspaceTitle: '产品工作区', updatedAt: Date.now(), status: 'idle', archived: false, missing: false, subagent: false, openable: true, ...values })
 const client = (values: Partial<ClientState> = {}): ClientState => ({ board: initialState(), sessions: [], loading: false, saving: false, connected: true, runtimeReady: true, ...values })
+
+test('会话管理归档筛选可与关键词和工作区组合使用', () => {
+  const rows = [session('a'), session('b', { archived: true }), session('c', { archived: true, workspaceId: 'work-2' })]
+  const ids = (filter: '全部' | '未归档' | '已归档', query = '会话') => rows.filter(s => matchesSession(s, query, 'work-1', filter)).map(s => s.id)
+  assert.deepEqual(ids('全部'), ['a', 'b'])
+  assert.deepEqual(ids('未归档'), ['a'])
+  assert.deepEqual(ids('已归档'), ['b'])
+  assert.deepEqual(ids('已归档', '会话 a'), [])
+})
+
+test('会话管理支持搜索已归档并恢复，原会话和子代理的操作分别受限', () => {
+  const archived = session('a', { archived: true, openable: false })
+  assert.ok(matchesSession(archived, '已归档 会话 a', 'work-1'))
+  assert.ok(!matchesSession(archived, '已归档 b'))
+  assert.ok(!matchesSession(session('已归档'), '已归档'))
+  const html = renderToStaticMarkup(createElement(AddDialog, {
+    sessions: [archived, session('b'), session('c', { archived: true, subagent: true }), session('d', { archived: true, missing: true })],
+    watchedIds: new Set(['b']), initialColumn: 'focus', busy: false, openingId: null, offline: false, runtimeReady: true,
+    onClose() {}, onRefresh() {}, onOpen() {}, onAdd: async () => true, onRestore: async () => true, onArchive: async () => ({ items: [] }),
+  }))
+  assert.match(html, /aria-pressed="true">全部<\/button>/)
+  assert.match(html, /aria-pressed="false">未归档<\/button>/)
+  assert.match(html, /aria-pressed="false">已归档<\/button>/)
+  assert.deepEqual(html.match(/aria-label="恢复会话：会话 ."/g), ['aria-label="恢复会话：会话 a"'])
+  assert.deepEqual(html.match(/aria-label="归档：会话 ."/g), ['aria-label="归档：会话 b"'])
+  assert.doesNotMatch(html, /进入对话：会话 a|确认归档/)
+})
 
 test('添加已有会话时已关注与未关注的对话都能直接打开，跳转按钮独立于勾选区', () => {
   const html = renderToStaticMarkup(createElement(AddDialog, {
@@ -32,6 +62,16 @@ function markup(state: ClientState): string {
   const groupOrder: GroupOrderControllerFace = { subscribe: () => () => {}, getSnapshot: () => ({ data: initialGroupOrder(), loaded: true, loading: false, saving: false }), refresh: async () => {}, reorder: async () => true, clearError: () => {} }
   return renderToStaticMarkup(createElement(MyFocusBoard, { controller, groupOrder }))
 }
+
+test('最近默认六条，展开十二条，所有最近卡片都能单独移除', () => {
+  const sessions = Array.from({ length: 14 }, (_, i) => session(String(i)))
+  const visits = sessions.map(({ id }) => ({ id, at: 1 }))
+  for (const [expandedUntil, count] of [[undefined, 6], [0, 12]] as const) {
+    const html = markup(client({ sessions, recent: { visits, collapsed: false, expandedUntil } }))
+    assert.equal(html.match(/dtw-recent-card/g)?.length, count)
+    assert.equal(html.match(/从最近移除/g)?.length, count)
+  }
+})
 
 test('最近菜单共用归档和改名操作，按历史显示撤销，排除看板分类排序和备注', () => {
   const state = client({ sessions: [session('a'), session('b')], recent: {collapsed: false, visits: ['a','b'].map(id => ({id, at: 1}))} })
@@ -114,7 +154,50 @@ test('活动会话卡片标记整卡呼吸状态，空闲卡片保持静态', ()
   assert.doesNotMatch(html, /data-dtw-status="idle"/)
 })
 
-test('中间列默认分成运行中和等我处理两块，关注原卡片不消失', () => {
+test('有等待回应时突出统计，镜像不重复计数，保留具体审批原因', () => {
+  const html = markup(client({ board: { ...initialState(), entries: [entry('a'), entry('b')] },
+    sessions: [session('a', { status: 'waiting', waitingLabel: '等待审批' }), session('b', { status: 'unread' })] }))
+  assert.match(html, /data-needs-reply="true" aria-label="筛选等待回应会话"[^>]*><i[^>]*><\/i><strong>1<\/strong>等待回应/)
+  assert.equal(html.match(/data-needs-reply/g)?.length, 1)
+  assert.match(html, /aria-description="共 1 条等待回应会话"/)
+  assert.match(html, /等待审批/)
+  assert.doesNotMatch(markup(client()), /data-needs-reply/)
+})
+
+test('低频操作仅在更多菜单内出现，保留主要操作', () => {
+  const html = markup(client())
+  const menu = html.match(/<details class="dtw-board-more"[\s\S]*?<\/details>/)?.[0] ?? ''
+  assert.match(menu, /阶段完成/)
+  assert.match(menu, /已取消关注/)
+  const header = html.slice(0, html.indexOf('</header>')).replace(menu, '')
+  assert.doesNotMatch(header, /阶段完成|已取消关注/)
+  for (const label of ['多选', '新建会话', '会话管理']) assert.ok(header.includes(label))
+})
+
+test('单条运行显示横条，两条运行或单条未读都进入三栏，暂时搁置不参与', () => {
+  const board = { ...initialState(), entries: [entry('a'), entry('b'), entry('c', {columnId:'later'})] }
+  const show = (a: SessionView['status'], b: SessionView['status']) => markup(client({board,sessions:[session('a',{status:a}),session('b',{status:b}),session('c',{status:'waiting'})]}))
+  assert.match(show('running','idle'), /data-layout="compact"[\s\S]*data-strip="true"/)
+  assert.match(show('running','running'), /data-layout="columns"/)
+  assert.match(show('idle','unread'), /data-layout="columns"[\s\S]*查看结果/)
+  assert.match(show('idle','waiting'), /data-layout="columns"[\s\S]*立即回应/)
+  assert.doesNotMatch(show('idle','idle'), /data-dtw-pane=/)
+})
+
+test('关闭同步后仍展示手动待处理；状态排序不改分类，不丢失空闲或未知卡片', () => {
+  for (const mirrorActivity of [true, false]) {
+    const statuses = ['running','idle','unread','waiting','unknown'] as const
+    const entries = statuses.map(id => entry(id, {columnId:'waiting'}))
+    const board = { ...initialState(), entries, settings: { ...initialState().settings, mirrorActivity } }
+    const html = markup(client({board,sessions:statuses.map(status => session(status,{status, completionFailed: status==='unread',activityDetail:status==='waiting'?'确认使用哪一项？':undefined}))}))
+    assert.deepEqual([...html.matchAll(/data-dtw-pane="(\w+)"/g)].map(m => m[1]), ['waiting','unread','running','manual'])
+    assert.match(html, /确认使用哪一项？/); assert.match(html, /查看异常/)
+    for (const id of statuses) assert.equal(html.split(`data-dtw-session="${id}"`).length, 2)
+    assert.ok(entries.every(row => row.columnId === 'waiting'))
+  }
+})
+
+test('中间列按优先级展示待回应和运行中，关注原卡片不消失', () => {
   const html = markup(client({
     board: { ...initialState(), entries: [entry('run'), entry('wait'), entry('idle')] },
     sessions: [session('run', { status: 'running', title: '运行会话' }), session('wait', { status: 'waiting', title: '等待会话' }), session('idle', { title: '空闲会话' })],
@@ -122,8 +205,11 @@ test('中间列默认分成运行中和等我处理两块，关注原卡片不�
   assert.match(html, /data-dtw-pane="running"/)
   assert.match(html, /data-dtw-pane="waiting"/)
   assert.match(html, /aria-labelledby="[^"]+-running"/)
-  assert.match(html, /<h2[^>]*>运行中<\/h2>/)
-  assert.match(html, /<h2[^>]*>等我处理<\/h2>/)
+  assert.match(html, /data-layout="columns"/)
+  assert.ok(html.indexOf('data-dtw-pane="waiting"') < html.indexOf('data-dtw-pane="running"'))
+  assert.match(html, /待我回应与实时动态/)
+  assert.match(html, /立即回应/)
+  assert.match(html, /查看进度/)
   assert.doesNotMatch(html, /dtw-activity-head/)
   assert.equal((html.match(/data-dtw-session="run"/g) ?? []).length, 2)
   assert.equal((html.match(/data-dtw-session="wait"/g) ?? []).length, 2)
@@ -261,9 +347,124 @@ test('空标题与无效时间可安全呈现', () => {
   assert.doesNotThrow(() => markup(client({ board: { ...initialState(), entries: [entry('a')] }, sessions: [session('a', { updatedAt: Number.MAX_VALUE })] })))
 })
 
-test('组件默认呈现工作台与三列，设置入口收起配置项且不生成聊天输入框', () => {
+test('整理关注的随记归档入口独立于普通归档，空选时禁用，打开列表不生成摘要', () => {
+  const rows = getBoardRows(client({ sessions: [session('a')], board: { ...initialState(), entries: [entry('a')] } }))
+  const html = renderToStaticMarkup(createElement(OrganizeFocus, {
+    rows, now: 2_000_000_000_000, revision: 1, disabled: false, busy: false, command: async () => false, close() {}, archive() {},
+    summary: { auto: false, start: () => assert.fail('未提交不应启动摘要'), render: () => null, status: () => undefined },
+  }))
+  assert.match(html, /disabled="">存为随记并归档<\/button>/)
+  assert.match(html, /disabled="">归档<\/button>/)
+  const footer = html.slice(html.indexOf('<footer'))
+  assert.deepEqual([...footer.matchAll(/>([^<>]+)<\/button>/g)].map(match => match[1]),
+    ['继续关注', '暂时搁置', '阶段完成', '取消关注', '存为随记并归档', '归档'])
+})
+
+test('整理只收录对应范围内可用的空闲原卡，阶段完成与空闲分开，跳过置顶和待处理', () => {
+  const day = 86_400_000, now = 100 * day
+  const ids = ['recent','week','old','done','later','pinned','running','waiting','unread','bad']
+  const entries = ids.map(id => entry(id, { columnId: id === 'done' ? 'completed' : id === 'later' ? 'later' : 'focus', pinned: id === 'pinned' ? true : undefined }))
+  const sessions = ids.map(id => session(id, { updatedAt: now - (id === 'week' ? 7 : id === 'recent' ? 1 : 30) * day,
+    status: id === 'running' || id === 'waiting' || id === 'unread' ? id : 'idle', openable: id !== 'bad' }))
+  const rows = getBoardRows(client({ sessions, board: { ...initialState(), entries } }))
+  const list = (scope: Parameters<typeof reviewCandidates>[1]) => reviewCandidates(rows, scope, now).map(row => row.entry.sessionId)
+  assert.deepEqual(list('7'), ['old','week'])
+  assert.deepEqual(list('30'), ['old'])
+  assert.deepEqual(list('completed'), ['done'])
+  assert.deepEqual(list('idle'), ['old','week','recent'])
+  const focus = rows.filter(row => row.displayColumnId === 'focus')
+  const shown = (days: '3' | '7' | '30') => workspacePreview(focus, days, now, () => false).map(row => row.entry.sessionId)
+  assert.deepEqual(shown('3'), ['pinned','recent','running','waiting','unread'])
+  assert.ok(shown('7').includes('week'))
+  assert.ok(shown('30').includes('old'))
+})
+
+test('默认预览按活跃时间倒序，旧会话活跃后回到首位，等待回应不占名额', () => {
+  const day = 86_400_000, now = 100 * day
+  const ages = [0, 0, 0, 0, 0, 2.99, 6.99, 3, 7, 29.99, 30, 40]
+  const sessions = ages.map((age, i) => session(String(i), { updatedAt: now - age * day }))
+  const rows = getBoardRows(client({ board: { ...initialState(), entries: sessions.map(s => entry(s.id)) }, sessions }))
+  const ids = () => workspacePreview(orderByActivity(rows), 'smart', now, () => false).map(r => r.entry.sessionId)
+  assert.deepEqual(ids(), ['0','1','2','3','4'])
+  sessions[11].updatedAt = now + 1000
+  assert.deepEqual(ids(), ['11','0','1','2','3'])
+  rows[10].status = 'waiting'
+  assert.deepEqual(ids(), ['11','0','1','2','3','10'])
+  assert.equal(rows[0].entry.sessionId, '0')
+})
+
+test('我的关注按更新时间取五条普通会话，保留人工顺序和全部重要卡片', () => {
+  const ids = ['p', '4', '0', '1', '6', '2', '5', '3', 'running', 'waiting', 'unread']
+  const state = client({ board: { ...initialState(), entries: ids.map(id => entry(id, id === 'p' ? { pinned: true } : {})) },
+    sessions: ids.map(id => session(id, { updatedAt: Number(id) || 1, status: id === 'running' || id === 'waiting' || id === 'unread' ? id : 'idle' })) })
+  const rows = getBoardRows(state).filter(row => !row.mirrored)
+  const preview = () => focusPreview(rows).map(row => row.entry.sessionId)
+  assert.deepEqual(preview(), ['p', '4', '6', '2', '5', '3', 'running', 'waiting', 'unread'])
+  assert.equal(focusPreview(rows, id => id === '0').length, 10)
+  rows.find(row => row.entry.sessionId === '0')!.status = 'running'
+  assert.ok(preview().includes('0'))
+  rows.find(row => row.entry.sessionId === '0')!.status = 'idle'
+  assert.ok(!preview().includes('0'))
+  assert.deepEqual(rows.map(row => row.entry.sessionId), ids)
+})
+
+test('平铺列表保留置顶，活动会话只显示一次', () => {
+  const at = (n: number) => new Date(2026, 0, 2 - n, 23, 59).getTime()
+  const now = new Date(2026, 0, 2, 0, 1).getTime()
+  const sessions = [40, 31, 0, 1, 2, 3, 7, 8, 30, 31, 0].map((age, i) => session(String(i), { status: i < 2 ? 'running' : 'idle', updatedAt: i === 10 ? 0 : i === 2 ? now : at(age) }))
+  const entries = sessions.map(({id}, i) => entry(id, i === 0 ? { pinned: true } : {}))
+  const rows = getBoardRows(client({ sessions, board: { ...initialState(), entries } })).filter(row => !row.mirrored)
+  const visible = workspacePreview(orderByActivity(rows), 'smart', now, () => false)
+  assert.deepEqual(visible.map(row => row.entry.sessionId), ['0','2','3','4','5','6','1'])
+})
+
+test('我的关注卡片直接显示会话更新的本地日期和时分', () => {
+  const updatedAt = new Date(2026, 11, 23, 15, 16).getTime()
+  const html = markup(client({ sessions: [session('a', { updatedAt })], board: { ...initialState(), entries: [entry('a')] } }))
+  assert.match(html, /<time class="dtw-card-updated"[^>]*>12\/23 15:16<\/time>/)
+})
+
+test('工作区弹窗按备注、标题和会话 ID 查找，排序始终置顶优先', () => {
+  const entries = [entry('a', {note: '更新清单'}),entry('b'),entry('pin',{pinned:true})]
+  const sessions = [session('a',{updatedAt:1, title:'标题2'}), session('b',{updatedAt:2, title:'标题1',status:'waiting'}),session('pin',{updatedAt:0})]
+  const rows = getBoardRows(client({board:{...initialState(),entries}, sessions})).filter(row => !row.mirrored)
+  const ids = (sort: Parameters<typeof workspaceList>[3], query='', status='') => workspaceList(rows,query,status,sort).map(row=>row.entry.sessionId)
+  assert.deepEqual(ids('recent'), ['pin','b','a'])
+  assert.deepEqual(ids('old'), ['pin','a','b'])
+  assert.deepEqual(ids('manual'), ['pin','a','b'])
+  assert.deepEqual(ids('title'), ['pin','b','a'])
+  assert.deepEqual(ids('recent','标题 清单'), ['a'])
+  assert.deepEqual(ids('recent','b','waiting'), ['b'])
+  assert.deepEqual(ids('recent','清单','waiting'), [])
+})
+
+test('每组只显示五条及查看全部弹窗入口，无时间分类，其他列不受影响', () => {
+  const sessions = Array.from({ length: 24 }, (_, i) => session(String(i), { workspaceId: String(Math.floor(i / 8)), updatedAt: i + 1 }))
+  const entries = sessions.map(({ id }, i) => entry(id, { columnId: i < 16 ? 'focus' : 'waiting' }))
+  const state = client({ sessions, board: { ...initialState(), entries } })
+  const html = markup(state)
+  assert.doesNotMatch(html, /dtw-time-section|dtw-focus-period|30 天以前/)
+  assert.equal(html.match(/查看全部 8 条/g)?.length, 2)
+  assert.equal(html.match(/dtw-ws-count/g)?.length, 2)
+  assert.equal(html.match(/data-dtw-session="/g)?.length, 18)
+  for (const group of groupWorkspaces(getBoardRows(state).filter(row => row.displayColumnId === 'focus'))) {
+    assert.equal(workspacePreview(group.rows, 'preview', Date.now(), () => false).length, 5)
+  }
+})
+
+test('只有我的关注存在工作区分组时才显示全部收起，与整列折叠分别控制', () => {
+  assert.doesNotMatch(markup(client()), /dtw-fold-groups/)
+  const html = markup(client({ board: { ...initialState(), entries: [entry('a'), entry('b', { columnId: 'waiting' })] }, sessions: [session('a'), session('b')] }))
+  assert.equal(html.match(/dtw-fold-groups/g)?.length, 1)
+  assert.match(html, /title="全部收起「我的关注」中的工作区分组">全部收起<\/button>/)
+  assert.match(html, /aria-label="折叠「我的关注」"/)
+})
+
+test('零任务默认收起空中栏，设置入口收起配置项且不生成聊天输入框', () => {
   const html = markup(client())
-  for (const title of ['我的任务工作台', '我的关注', '等我处理', '暂时搁置', '添加已有会话', '多选', '已取消关注', '设置']) assert.ok(html.includes(title), title)
+  assert.match(html, /data-layout="compact"/)
+  assert.doesNotMatch(html, /data-dtw-column="waiting"/)
+  for (const title of ['我的任务工作台', '我的关注', '固定双栏', '固定三栏', '暂时搁置', '会话管理', '多选', '已取消关注', '设置']) assert.ok(html.includes(title), title)
   assert.match(html, /aria-label="打开工作台设置"/)
   assert.doesNotMatch(html, />聊天背景</)
   assert.doesNotMatch(html, /aria-label="自动纳入会话"|aria-label="查看使用帮助"/)

@@ -10,7 +10,10 @@ export interface SessionRow {
 export interface SessionList { phase: string; byId: Record<string, SessionRow> }
 export interface WorkspaceRow { workspaceId: string; title?: string; path?: string; sessionIds: readonly string[] }
 export interface WorkspaceList { items: readonly WorkspaceRow[]; archivedSessionIds: readonly string[]; phase: string }
-export interface UiStatus { running?: boolean; pendingInteraction?: { kind?: string }; completionUnread?: boolean }
+export interface UiStatus {
+  running?: boolean; completionUnread?: boolean; completionFailed?: boolean
+  pendingInteraction?: { kind?: string; toolName?: string; questions?: readonly { question?: string; header?: string }[] }
+}
 export interface RuntimeContext { get(name: string): any }
 export interface RuntimeFace {
   currentSession?(): string | undefined
@@ -24,6 +27,18 @@ export interface RuntimeFace {
 }
 const pendingLabels: Record<string, string> = { approval: '等待审批', 'plan-review': '等待方案确认', question: '等待回答' }
 
+/** 只取当前待交互卡片面向用户的字段，绝不拼接工具参数、审批原始原因或方案正文。 */
+function interactionLabel(pending: UiStatus['pendingInteraction']) {
+  const text = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  if (pending?.kind === 'approval') {
+    const tool = text(pending.toolName)
+    return tool ? `请求使用工具「${tool}」` : ''
+  }
+  if (pending?.kind !== 'question' && pending?.kind !== 'plan-review') return ''
+  const first = pending.questions?.[0]
+  return text(first?.question) || text(first?.header)
+}
+
 /** 从宿主已经维护的摘要与状态派生；不加载每条会话正文、不创建 Agent。 */
 export function deriveSessions(list: SessionList, workspaces: WorkspaceList, statuses: ReadonlyMap<string, UiStatus>, connected: boolean): RuntimeSnapshot {
   const owners = new Map<string, WorkspaceRow>()
@@ -34,7 +49,9 @@ export function deriveSessions(list: SessionList, workspaces: WorkspaceList, sta
     const sidechat = isSidechat(row.origin, row.parentId, row.displayTitle || row.title)
     const ws = owners.get(row.id) ?? (sidechat && row.parentId ? owners.get(row.parentId) : undefined)
     const native = statuses.get(row.id)
-    const waitingLabel = pendingLabels[native?.pendingInteraction?.kind ?? '']
+    const pending = native?.pendingInteraction
+    const waitingLabel = connected && pending ? (Object.hasOwn(pendingLabels, pending.kind ?? '') ? pendingLabels[pending.kind!] : '等待回应') : undefined
+    const activityDetail = waitingLabel ? interactionLabel(pending) : ''
     const running = native?.running ?? row.running
     const status: RuntimeStatus = !connected ? 'unknown' : waitingLabel ? 'waiting' : running === true ? 'running' : native?.completionUnread === true ? 'unread' : running === false ? 'idle' : 'unknown'
     const subagent = row.origin === 'subagent' && !sidechat
@@ -47,6 +64,8 @@ export function deriveSessions(list: SessionList, workspaces: WorkspaceList, sta
       ...(sidechat ? { sidechat: true } : {}),
       openable: ready && connected && !subagent && !archivedIds.has(row.id) && (row.formatStatus === undefined || row.formatStatus === 'current'),
       ...(waitingLabel ? { waitingLabel } : {}),
+      ...(activityDetail ? { activityDetail } : {}),
+      ...(status === 'unread' && native?.completionFailed ? { completionFailed: true } : {}),
     }
   })
   return { sessions, ready, connected }

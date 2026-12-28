@@ -31,7 +31,13 @@ export async function openRecent(facility: RecentFacility, archived: () => reado
         const excluded = new Set(archived())
         const visits = state.visits.filter(item => !excluded.has(item.id))
         state.visits = visits
-        if (action.type === 'visit' && !excluded.has(action.id) && !(action.initial && visits.length)) {
+        if (action.type === 'remove') {
+          state.visits = visits.filter(item => item.id !== action.id)
+          // 移除最后一条后，重启时不要把宿主自动恢复的当前会话重新填回。
+          if (visits.length && !state.visits.length) state.emptiedByUser = true
+        }
+        if (action.type === 'visit' && !excluded.has(action.id) && !(action.initial && (visits.length || state.emptiedByUser))) {
+          delete state.emptiedByUser
           state.visits = [{ id: action.id, at: time }, ...visits.filter(item => item.id !== action.id)].slice(0, RECENT_LIMITS.stored)
         }
         if (action.type === 'duration') state.minutes = action.minutes

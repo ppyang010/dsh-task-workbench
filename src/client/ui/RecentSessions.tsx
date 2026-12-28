@@ -73,6 +73,7 @@ function RecentMenu({ session, actions, ids }: { session: SessionView; actions: 
   return <div className="dtw-card-menu" onClick={event => event.stopPropagation()}>
     <button type="button" ref={trigger} className="dtw-icon-button" disabled={actions.disabled} aria-label={`最近会话更多操作：${title}`} aria-controls={menuId} title="更多操作"><Icon name="more" /></button>
     <div ref={panel} id={menuId} className="dtw-card-menu-panel dtw-recent-menu">
+      <button type="button" disabled={actions.disabled || !actions.state.connected} title="仅移除这条访问记录，保留原对话和关注状态" onClick={() => run(() => actions.control({ type: 'remove', id }))}><Icon name="close" />从最近移除</button>
       {!followed && <button type="button" disabled={!!reason || !session.openable} title={reason} onClick={() => run(() => actions.onAdd(id))}><Icon name="plus" />加入我的关注</button>}
       <div className="dtw-menu-copy">
         <button type="button" onClick={() => run(() => copy(false))}><Icon name="copy" />复制 ID</button>
@@ -92,7 +93,7 @@ function RecentMenu({ session, actions, ids }: { session: SessionView; actions: 
 export function RecentSettings({ state, control }: Pick<RecentProps, 'state' | 'control'>) {
   return <section>
     <strong>最近会话</strong>
-    <p>展开更多后，点击或滚动列表会重新计时。切换页面、最小化窗口后仍计时，到期恢复为 3 条。</p>
+    <p>展开更多后，点击或滚动列表会重新计时。切换页面、最小化窗口后仍计时，到期恢复为 {RECENT_LIMITS.preview} 条。</p>
     <label>展开后自动收起时间　<select value={state.recent?.minutes ?? 5} disabled={!state.connected || !state.recent}
       onChange={event => {
         const minutes = recentMinutes.find(value => String(value) === event.target.value)

@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
+import { positionCardMenu } from './card-menu-position.ts'
+import { activityAction } from './adaptive.ts'
 import { cardActions, COLUMNS, STATUS_LABELS, type CardAction, type ColumnId, type RuntimeStatus } from '../../shared/model.js'
 import { Icon } from './Icons.js'
 import { formatUpdatedAt, type BoardRow } from './board-helpers.js'
@@ -30,6 +32,7 @@ export function SessionOperations({ title, unavailable, sidechat, batchDisabled,
 }
 
 export interface SessionCardProps {
+  activity?: boolean
   selecting?: boolean
   selected?: boolean
   onSelect?: () => void
@@ -58,12 +61,26 @@ export interface SessionCardProps {
   onNotice: (message: string) => void
 }
 
-export function SessionCard({ selecting = false, selected = false, onSelect, draft, setDraft, row, range, onOrder, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onSuggestTitle, onBatchTitle, onUndoTitle, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
+function ObservedTime({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.floor((now - since) / 1000))
+  return <span className="dtw-elapsed" title="本窗口连续观察到的运行时间，不含更早的执行时间">已观察 {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+}
+
+export function SessionCard({ activity, selecting = false, selected = false, onSelect, draft, setDraft, row, range, onOrder, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onSuggestTitle, onBatchTitle, onUndoTitle, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
+  const action = activity ? activityAction(row) : '打开对话'
+  const detail = !activity ? undefined : row.status === 'waiting' ? row.session?.activityDetail || row.session?.waitingLabel || '打开会话查看待确认事项'
+    : row.status === 'unread' ? (row.session?.completionFailed ? '本轮执行失败，请查看异常详情' : '有未读的执行结果') : undefined
+  const updatedAt = row.session?.updatedAt ?? 0
+  const stamp = updatedAt > 0 ? new Date(updatedAt).toJSON() : null
   const pinAction = row.entry.pinned ? 'unpin' : 'pin'
   const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [above, setAbove] = useState(false)
   const noteId = useId()
   const textArea = useRef<HTMLTextAreaElement>(null)
   const noteText = useRef<HTMLParagraphElement>(null)
@@ -103,22 +120,11 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
   useEffect(() => { if (disabled) closeMenu() }, [disabled])
 
   useEffect(() => {
-    if (!menuOpen) return
+    if (!menuOpen || !menu.current?.open) return
     const panel = menu.current?.querySelector<HTMLElement>('.dtw-card-menu-panel')
     const trigger = menuTrigger.current
     if (!panel || !trigger) return
-    const place = () => {
-      const rect = trigger.getBoundingClientRect()
-      const bounds = trigger.closest('.dtw-column-body')?.getBoundingClientRect()
-      const below = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - rect.bottom
-      const above = rect.top - Math.max(0, bounds?.top ?? 0)
-      setAbove(panel.scrollHeight + 6 > below && above > below)
-      panel.style.maxHeight = `${Math.max(64, Math.max(below, above) - 6)}px`
-    }
-    place()
-    const observer = new ResizeObserver(place)
-    observer.observe(panel)
-    return () => observer.disconnect()
+    return positionCardMenu(panel, trigger, closeMenu)
   }, [menuOpen])
 
   const editNote = () => {
@@ -142,6 +148,7 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
     data-dtw-session={row.entry.sessionId}
     data-dtw-status={row.status}
     data-dtw-mirrored={row.mirrored ? true : undefined}
+    data-activity-card={activity || undefined}
     draggable={!disabled && !menuOpen && !row.mirrored}
     onDragStart={onDragStart}
     onDragEnd={onDragEnd}
@@ -156,6 +163,7 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
       {(row.entry.source === 'sidechat' || row.session?.sidechat) && <span className="dtw-sidechat-label">侧聊</span>}
       <StatusBadge status={row.status} waitingLabel={row.session?.waitingLabel} />
     </div>
+    {detail && <p className="dtw-activity-detail" title={detail}>{detail}</p>}
     {!row.mirrored && draft ? <form className="dtw-note-editor" onSubmit={event => {
       event.preventDefault()
       if (busy || changedElsewhere) return
@@ -173,11 +181,13 @@ export function SessionCard({ selecting = false, selected = false, onSelect, dra
     {row.unavailableReason && <p className="dtw-card-unavailable"><Icon name="info" />{row.unavailableReason}</p>}
     <footer className="dtw-card-actions">
       <div className="dtw-card-info">
-        <time className="dtw-card-updated" title="会话更新时间（DSH 目录提供，不等同于上次 AI 回复时间）" dateTime={row.session?.updatedAt && row.session.updatedAt > 0 ? new Date(row.session.updatedAt).toJSON() ?? undefined : undefined}>{formatUpdatedAt(row.session?.updatedAt ?? 0)}</time>
-        <span className="dtw-source"><span className="dtw-sr-only">关注来源：</span>{row.entry.source === 'sidechat' ? '侧聊自动纳入' : row.entry.source === 'auto' ? '自动纳入' : '手动关注'}</span>
+        {activity && <span className="dtw-origin" title={row.workspaceTitle}>{row.workspaceTitle}</span>}
+        {activity && row.status === 'running' && row.session?.observedSince ? <ObservedTime since={row.session.observedSince} /> :
+          <time className="dtw-card-updated" title={stamp ? `会话更新时间 ${new Date(updatedAt).toLocaleString('zh-CN', { hour12: false })}（不等同于上次 AI 回复时间）` : '更新时间未知'} dateTime={stamp ?? undefined}>{formatUpdatedAt(updatedAt)}</time>}
+        {!activity && <span className="dtw-source"><span className="dtw-sr-only">关注来源：</span>{row.entry.source === 'sidechat' ? '侧聊自动纳入' : row.entry.source === 'auto' ? '自动纳入' : '手动关注'}</span>}
       </div>
-      <button type="button" className="dtw-button dtw-card-open" disabled={disabled || opening || !!row.unavailableReason} onClick={onOpen} aria-label={`打开对话：${row.title}`} title={row.unavailableReason || (editing ? '先保存或取消备注' : '返回原生会话页面')}><Icon name="arrow" />{opening ? '正在打开…' : '打开对话'}</button>
-      <details className="dtw-card-menu" ref={menu} data-placement={above ? 'above' : 'below'} onToggle={event => {
+      <button type="button" className="dtw-button dtw-card-open" disabled={disabled || opening || !!row.unavailableReason} onClick={onOpen} aria-label={`${action}：${row.title}`} title={row.unavailableReason || (editing ? '先保存或取消备注' : '返回原生会话页面')}><Icon name="arrow" />{opening ? '正在打开…' : action}</button>
+      <details className="dtw-card-menu" ref={menu} onToggle={event => {
         const element = event.currentTarget
         if (event.target !== element) return
         setMenuOpen(element.open)

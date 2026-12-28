@@ -120,6 +120,21 @@ export class WatchStore {
       if (!remove) draft.titleHistory = [...draft.titleHistory.slice(-19999), record]
       return
     }
+    if (request.type === 'organize') {
+      const ids = new Set(request.sessionIds)
+      const targets = draft.entries.filter(entry => ids.has(entry.sessionId))
+      if (request.expectedRevision !== draft.revision || targets.length !== ids.size || targets.some(entry =>
+        entry.pinned || (entry.columnId !== 'focus' && entry.columnId !== 'completed') ||
+        (request.action === 'focus' && entry.columnId !== 'completed') || request.action === entry.columnId)) {
+        throw new WorkbenchError('position_conflict', '关注状态已变化，请重新选择要整理的会话')
+      }
+      // 保留原先的相对顺序，整批只写一次。归档始终走单独的原生确认流程。
+      for (const { sessionId } of targets) {
+        if (request.action === 'unfollow') this.apply(draft, { type: 'unfollow', sessionId })
+        else this.apply(draft, { type: 'move', sessionId, columnId: request.action })
+      }
+      return
+    }
     if (request.type === 'unfollowMany') {
       // 同一草稿内处理并只保存一次；已取消项跳过，避免部分成功。
       for (const sessionId of new Set(request.sessionIds)) {

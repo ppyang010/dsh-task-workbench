@@ -28,9 +28,37 @@ test('重复打开去重，重启时恢复原有顺序、时间与折叠状态',
   await next.close()
 })
 
+test('移除只删除指定记录，保持顺序并补位，移到六条自动结束展开', async () => {
+  const fixture = setup(), store = await fixture.open()
+  for (const id of 'abcdefgh') await store.run({ type: 'visit', id })
+  await store.run({ type: 'expand', expanded: true })
+  const before = fixture.state().visits
+  const result = await store.run({ type: 'remove', id: 'f' })
+  assert.deepEqual(result.visits, before.filter(item => item.id !== 'f'))
+  assert.deepEqual(result.visits.slice(0, 6).map(item => item.id), [...'hgedcb'])
+  assert.ok(result.expandedUntil)
+  assert.equal((await store.run({ type: 'remove', id: 'g' })).expandedUntil, undefined)
+  const count = fixture.writes()
+  await store.run({ type: 'remove', id: 'g' })
+  assert.equal(fixture.writes(), count)
+  assert.throws(() => store.run({ type: 'remove', id: '' }))
+  await store.close()
+})
+
+test('移除最后一条后重启保持空列表，主动再次打开才重新计入', async () => {
+  const fixture = setup(), store = await fixture.open()
+  await store.run({ type: 'visit', id: 'a' })
+  await store.run({ type: 'remove', id: 'a' })
+  await store.close()
+  const next = await fixture.open()
+  assert.deepEqual((await next.run({ type: 'visit', id: 'a', initial: true })).visits, [])
+  assert.deepEqual((await next.run({ type: 'visit', id: 'a' })).visits.map(item => item.id), ['a'])
+  await next.close()
+})
+
 test('面板卸载后宿主按最后一次活动计时，访问、读取不续时，重启保留原期限', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000000 })
-  let data: RecentState = { collapsed: false, visits: [...'abcd'].map(id => ({ id, at: 1 })) }
+  let data: RecentState = { collapsed: false, visits: [...'abcdefg'].map(id => ({ id, at: 1 })) }
   const open = () => openRecent({ open: async () => ({global:{get:()=>data, set:async value=>{data=value}},close:async()=>{}}) }, () => [])
   const store = await open()
   await store.run({type:'expand',expanded:true})
@@ -55,7 +83,7 @@ test('面板卸载后宿主按最后一次活动计时，访问、读取不续�
 
 test('永不收起、修改时长、休眠后读取和手动收起优先级', async () => {
   let clock = 1000
-  let data: RecentState = { collapsed: false, visits: [...'abcd'].map(id => ({id,at:1})) }
+  let data: RecentState = { collapsed: false, visits: [...'abcdefg'].map(id => ({id,at:1})) }
   const store = await openRecent({open:async()=>({global:{get:()=>data,set:async v=>{data=v}},close:async()=>{}})},()=>[],()=>clock)
   assert.throws(()=>store.run({type:'duration',minutes:2}))
   await store.run({type:'duration',minutes:0})

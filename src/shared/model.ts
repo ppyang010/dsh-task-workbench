@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const VERSION = '0.40.2'
+export const VERSION = '0.44.0'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
@@ -112,6 +112,8 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('add'), sessionIds: z.array(sessionIdSchema).min(1).max(500), columnId: columnSchema }).strict(),
   z.object({ type: z.literal('unfollow'), sessionId: sessionIdSchema }).strict(),
   z.object({ type: z.literal('unfollowMany'), sessionIds: z.array(sessionIdSchema).min(1).max(500) }).strict(),
+  z.object({ type: z.literal('organize'), expectedRevision: z.number().int().nonnegative(),
+    sessionIds: z.array(sessionIdSchema).min(1).max(500), action: z.enum(['later', 'completed', 'unfollow', 'focus']) }).strict(),
   z.object({ type: z.literal('restore'), sessionId: sessionIdSchema }).strict(),
   z.object({ type: z.literal('move'), sessionId: sessionIdSchema, columnId: columnSchema, beforeSessionId: sessionIdSchema.optional() }).strict(),
   z.object({ type: z.literal('note'), sessionId: sessionIdSchema, note: z.string().max(2000), expectedVersion: z.number().int().min(1) }).strict(),
@@ -142,19 +144,24 @@ export interface SessionView {
   sidechat?: boolean
   openable: boolean
   waitingLabel?: string
+  /** 仅在当前窗口使用宿主已公开的交互及运行状态，不写入关注存储。 */
+  activityDetail?: string
+  completionFailed?: boolean
+  observedSince?: number
 }
 export const STATUS_LABELS: Record<RuntimeStatus, string> = { running: '运行中', waiting: '等待回应', unread: '完成未读', idle: '空闲', unknown: '状态未知' }
 export interface RuntimeSnapshot { sessions: SessionView[]; ready: boolean; connected: boolean }
-export const RECENT_LIMITS = { preview: 3, expanded: 12, stored: 30 } as const
+export const RECENT_LIMITS = { preview: 6, expanded: 12, stored: 30 } as const
 export const recentMinutes = [1, 3, 5, 10, 30, 0] as const
 const duration = z.literal(recentMinutes)
-// 未设到期时间表示普通三条，0 表示展开后永不自动收起。
-export const recentSchema = z.object({ collapsed: z.boolean(), minutes: duration.optional(), expandedUntil: z.number().int().nonnegative().optional(), visits: z.array(z.object({
+// 未设到期时间表示默认预览，0 表示展开后永不自动收起。
+export const recentSchema = z.object({ collapsed: z.boolean(), emptiedByUser: z.literal(true).optional(), minutes: duration.optional(), expandedUntil: z.number().int().nonnegative().optional(), visits: z.array(z.object({
   id: sessionIdSchema, at: z.number().int().nonnegative(),
 }).strict()).max(RECENT_LIMITS.stored) }).strict()
 export const recentRequest = z.discriminatedUnion('type', [
   z.object({ type: z.literal('read') }).strict(),
   z.object({ type: z.literal('visit'), id: sessionIdSchema, initial: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('remove'), id: sessionIdSchema }).strict(),
   z.object({ type: z.literal('collapse'), collapsed: z.boolean() }).strict(),
   z.object({ type: z.literal('expand'), expanded: z.boolean() }).strict(),
   z.object({ type: z.literal('activity') }).strict(),
@@ -162,7 +169,7 @@ export const recentRequest = z.discriminatedUnion('type', [
 ])
 export type RecentState = z.infer<typeof recentSchema>
 export type RecentRequest = z.infer<typeof recentRequest>
-export type RecentControl = Extract<RecentRequest, { type: 'expand' | 'activity' | 'duration' | 'read' }>
+export type RecentControl = Extract<RecentRequest, { type: 'expand' | 'activity' | 'duration' | 'read' | 'remove' }>
 export interface ClientState {
   recent?: RecentState
   recentError?: boolean

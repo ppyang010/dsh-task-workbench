@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from './Icons.js'
 
-export function Dialog({ title, description, children, onClose, busy, drawer = false, className = '' }: { title: string; description: string; children: ReactNode; onClose: () => void; busy: boolean; drawer?: boolean; className?: string }) {
+export function Dialog({ title, heading, description, children, onClose, busy, drawer = false, className = '' }: { title: string; heading?: ReactNode; description: string; children: ReactNode; onClose: () => void; busy: boolean; drawer?: boolean; className?: string }) {
   const id = useId()
   const dialog = useRef<HTMLElement>(null)
   const close = useRef(onClose)
@@ -42,14 +42,14 @@ export function Dialog({ title, description, children, onClose, busy, drawer = f
       document.removeEventListener('keydown', keydown, true)
       document.removeEventListener('focusin', focusin)
       if (background) background.inert = wasInert
-      if (previous?.isConnected) previous.focus(); else scope?.focus()
+      if (previous?.isConnected) previous.focus({ preventScroll: true }); else scope?.focus({ preventScroll: true })
     }
   }, [])
 
   return <div className={`dtw-overlay${drawer ? ' dtw-drawer-overlay' : ''}`} onClick={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
     <section ref={dialog} className={`dtw-dialog ${className}`} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} tabIndex={-1}>
       <header className="dtw-dialog-head">
-        <div><h2 id={`${id}-title`}>{title}</h2><p id={`${id}-description`}>{description}</p></div>
+        <div><h2 id={`${id}-title`}>{heading ?? title}</h2><p id={`${id}-description`}>{description}</p></div>
         <button type="button" className="dtw-icon-button" onClick={onClose} disabled={busy} aria-label={`关闭${title}`}><Icon name="close" /></button>
       </header>
       {children}

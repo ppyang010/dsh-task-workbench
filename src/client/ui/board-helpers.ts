@@ -53,6 +53,46 @@ export function groupOrderStillCurrent(state: ClientState, order: GroupOrderStat
 
 const ACTIVITY_STATUSES: ReadonlySet<RuntimeStatus> = new Set(['running', 'waiting', 'unread'])
 
+export const FOCUS_PREVIEW = 5
+export const activityTime = (row: BoardRow) => row.session?.updatedAt || row.entry.addedAt
+export type FocusPolicy = 'smart' | 'preview' | '3' | '7' | '30' | 'collapsed'
+
+/** 只调整展示顺序，保留置顶区手动顺序，同一时间的会话沿用原顺序。 */
+export function orderByActivity(rows: BoardRow[]) {
+  return [...rows].sort((a, b) => {
+    if (a.entry.pinned || b.entry.pinned) return Number(!!b.entry.pinned) - Number(!!a.entry.pinned)
+    return activityTime(b) - activityTime(a)
+  })
+}
+
+export function workspacePreview(rows: BoardRow[], policy: FocusPolicy, now: number, keep: (id: string) => boolean) {
+  if (policy === 'smart' || policy === 'collapsed') {
+    let ordinary = 0
+    return rows.filter(row => row.entry.pinned || ACTIVITY_STATUSES.has(row.status) || ++ordinary <= FOCUS_PREVIEW || keep(row.entry.sessionId))
+  }
+  if (policy === 'preview') return focusPreview(rows, keep)
+  const cutoff = now - Number(policy) * 86_400_000
+  return rows.filter(row => row.entry.pinned || ACTIVITY_STATUSES.has(row.status) || activityTime(row) >= cutoff || keep(row.entry.sessionId))
+}
+
+export type ReviewScope = '7' | '30' | 'completed' | 'idle'
+export function reviewCandidates(rows: BoardRow[], scope: ReviewScope, now: number) {
+  const column = scope === 'completed' ? 'completed' : 'focus'
+  const cutoff = scope === '7' || scope === '30' ? now - Number(scope) * 86_400_000 : Infinity
+  return rows.filter(row => !row.mirrored && row.entry.columnId === column && !row.entry.pinned && !row.unavailableReason &&
+    row.status === 'idle' && row.session?.openable && !row.session.subagent && !row.session.archived && !row.session.missing &&
+    activityTime(row) <= cutoff).sort((a, b) => activityTime(a) - activityTime(b))
+}
+/** 按原会话更新时间选出普通卡片，展示时仍沿用人工排序。 */
+export function focusPreview(rows: BoardRow[], keepVisible: (id: string) => boolean = () => false): BoardRow[] {
+  if (rows.length <= FOCUS_PREVIEW) return rows
+  const ordinary = rows.filter(row => !row.entry.pinned && !ACTIVITY_STATUSES.has(row.status))
+  if (ordinary.length <= FOCUS_PREVIEW) return rows
+  ordinary.sort((a, b) => activityTime(b) - activityTime(a))
+  const hidden = new Set(ordinary.slice(FOCUS_PREVIEW))
+  return rows.filter(row => !hidden.has(row) || keepVisible(row.entry.sessionId))
+}
+
 /** 目录尚未就绪时保留关注记录，避免把同步过程误判为会话丢失。 */
 export function getBoardRows(state: ClientState): BoardRow[] {
   const directory = new Map(uniqueSessions(state.sessions).map(session => [session.id, session]))
@@ -116,14 +156,15 @@ export function getAddDisabledReason(session: SessionView, watchedIds: ReadonlyS
 export function matchesRow(row: BoardRow, query: string, workspaceId = '', status = ''): boolean {
   if (workspaceId && row.session?.workspaceId !== workspaceId) return false
   if (status && row.status !== status) return false
-  const text = [row.title, row.workspaceTitle, row.entry.note, row.status, STATUS_LABELS[row.status], row.session?.waitingLabel ?? '', row.unavailableReason].join(' ').toLocaleLowerCase('zh-CN')
+  const text = [row.entry.sessionId, row.title, row.workspaceTitle, row.entry.note, row.status, STATUS_LABELS[row.status], row.session?.waitingLabel ?? '', row.unavailableReason].join(' ').toLocaleLowerCase('zh-CN')
   return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => text.includes(term))
 }
 
-export function matchesSession(session: SessionView, query: string, workspaceId = ''): boolean {
+export function matchesSession(session: SessionView, query: string, workspaceId = '', archiveFilter: '全部' | '未归档' | '已归档' = '全部'): boolean {
+  if (archiveFilter !== '全部' && session.archived !== (archiveFilter === '已归档')) return false
   if (workspaceId && session.workspaceId !== workspaceId) return false
   const text = [session.id, session.title, session.workspaceTitle, session.status, STATUS_LABELS[session.status], session.waitingLabel ?? ''].join(' ').toLocaleLowerCase('zh-CN')
-  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => text.includes(term))
+  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => term === '已归档' ? session.archived : text.includes(term))
 }
 
 export function uniqueSessions(sessions: SessionView[]): SessionView[] {

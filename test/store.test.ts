@@ -12,6 +12,31 @@ function fixture() {
   return { store, medium, allowed, writes: () => writes, fail: (value: boolean) => { fail = value } }
 }
 
+test('整理关注整批写入、校验版本和目标，保留顺序与备注，失败不改原数据', async () => {
+  const f = fixture()
+  await f.store.command({ type: 'add', sessionIds: ['a','b','c','d'], columnId: 'focus' }, f.allowed)
+  await f.store.command({ type: 'note', sessionId: 'a', note: '保留', expectedVersion: 1 })
+  const revision = f.store.snapshot().revision
+  const run = (action: string, sessionIds: string[], expectedRevision = f.store.snapshot().revision) => f.store.command({ type: 'organize', action, sessionIds, expectedRevision })
+  await assert.rejects(run('later', ['b','not-found']))
+  await assert.rejects(run('archive', ['b']))
+  await assert.rejects(run('focus', ['b']))
+  assert.equal(f.store.snapshot().revision, revision)
+  const moved = await run('completed', ['b','a'])
+  assert.equal(moved.revision, revision + 1)
+  assert.deepEqual(moved.entries.filter(item => item.stageCompletedAt).map(item => item.sessionId), ['a','b'])
+  await assert.rejects(run('unfollow', ['a'], revision))
+  const returned = (await run('focus', ['a'])).entries.find(item => item.sessionId === 'a')!
+  assert.equal(returned.note, '保留'); assert.equal(returned.stageCompletedAt, undefined)
+  await run('later', ['c']); await assert.rejects(run('unfollow', ['c']))
+  const before = f.store.snapshot(); f.fail(true)
+  await assert.rejects(run('unfollow', ['a','d']))
+  assert.deepEqual(f.store.snapshot(), before); f.fail(false)
+  const after = await run('unfollow', ['a','d'])
+  assert.deepEqual(after.entries.map(item => item.sessionId), ['b','c'])
+  assert.equal(after.removedEntries.find(item => item.entry.sessionId === 'a')?.entry.note, '保留')
+})
+
 test('初次启用为空，自动纳入默认关闭，中间列同步展示默认开启', async () => {
   const f = fixture(); await f.store.autoCollect('a')
   assert.deepEqual(f.store.snapshot(), initialState()); assert.equal(f.writes(), 0)

@@ -51,7 +51,12 @@ export class BoardController implements BoardControllerFace {
   }
   private syncRuntime = (): void => {
     const next = this.runtime.snapshot()
-    const byId = new Map(next.sessions.map(session => [session.id, session]))
+    // 仅从连续的已连接状态估计观测时长，切换连接或退出运行态后重新计时。
+    const previous = new Map(this.state.sessions.filter(session => session.observedSince).map(session => [session.id, session.observedSince]))
+    const now = Date.now()
+    const sessions = next.sessions.map(session => next.ready && next.connected && session.status === 'running'
+      ? { ...session, observedSince: previous.get(session.id) ?? now } : session)
+    const byId = new Map(sessions.map(session => [session.id, session]))
     const missing: SessionView[] = this.state.board.entries.filter(entry => !byId.has(entry.sessionId)).map(entry => ({
       id: entry.sessionId, title: next.ready ? '原会话已不可用' : '会话资料待同步', workspaceId: '', workspaceTitle: '待同步',
       updatedAt: 0, status: 'unknown', archived: false, missing: next.ready && next.connected, subagent: false, openable: false,
@@ -69,7 +74,7 @@ export class BoardController implements BoardControllerFace {
       } else if (this.firstSnapshot || reconnected || newlyArchived) this.syncRecent({ type: 'read' })
       this.firstSnapshot = false
     }
-    this.patch({ sessions: [...next.sessions, ...missing], connected: next.connected, runtimeReady: next.ready })
+    this.patch({ sessions: [...sessions, ...missing], connected: next.connected, runtimeReady: next.ready })
     if (reconnected) void this.refresh()
   }
   start(): () => void {
