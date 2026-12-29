@@ -5,6 +5,30 @@ import { activityTime, formatUpdatedAt, matchesRow, type BoardRow } from './boar
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './Icons.tsx'
 import { StatusBadge } from './SessionCard.tsx'
+import { sessionCopyText, writeSessionClipboard } from '../session-copy.tsx'
+
+function RowCopy({ row }: { row: BoardRow }) {
+  const [feedback, setFeedback] = useState('')
+  const attempt = useRef(0)
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(''), 2200)
+    return () => clearTimeout(timer)
+  }, [feedback])
+  const copy = async (withName: boolean) => {
+    const request = ++attempt.current
+    const id = row.entry.sessionId
+    const text = withName ? sessionCopyText(id, row.session?.title) : id
+    setFeedback('')
+    const ok = await writeSessionClipboard(text)
+    if (request === attempt.current) setFeedback(!ok ? '复制失败，请重试' : text === id ? '已复制 ID' : '已复制名称和 ID')
+  }
+  return <>
+    <span role="status" className="dtw-option-meta">{feedback}</span>
+    <button type="button" className="dtw-text-button" onClick={() => void copy(false)}><Icon name="copy" />复制 ID</button>
+    <button type="button" className="dtw-text-button" onClick={() => void copy(true)}><Icon name="copy" />复制名称和 ID</button>
+  </>
+}
 
 type Sort = 'recent' | 'old' | 'title' | 'manual'
 const labels = { later: '暂时搁置', completed: '阶段完成', unfollow: '取消关注', archive: '归档', idea: '存为随记并归档' }
@@ -130,6 +154,7 @@ export function WorkspaceFocus({ name, rows, revision, disabled, busy, error, cl
             </div>
           </div>
           {menu === id && <div className="dtw-ws-options">
+            <RowCopy row={row} />
             <button className="dtw-text-button" disabled={blocked} onClick={() => { setMenu(undefined); pin(row) }}>{row.entry.pinned ? '取消置顶' : '置顶'}</button>
             <button className="dtw-text-button" disabled={blocked} onClick={() => request('unfollow', [row])}>取消关注</button>
             {summary && <button className="dtw-text-button" disabled={blocked || !!row.unavailableReason} onClick={() => request('idea', [row])}>存为随记并归档</button>}

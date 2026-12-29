@@ -5,6 +5,7 @@ import { createElement, type ReactElement } from 'react'
 import { initialState, type BoardControllerFace, type ClientState, type SessionView, type WatchEntry } from '../../shared/model.js'
 import { AddDialog, MyFocusBoard } from './Board.js'
 import { OrganizeFocus } from './OrganizeFocus.tsx'
+import { summaryProgress } from './SummaryProgress.tsx'
 import { workspaceList } from './WorkspaceFocus.tsx'
 import { orderByActivity, focusPreview, reviewCandidates, workspacePreview } from './board-helpers.js'
 import { titleRows } from './TitleBatch.tsx'
@@ -62,6 +63,20 @@ function markup(state: ClientState): string {
   const groupOrder: GroupOrderControllerFace = { subscribe: () => () => {}, getSnapshot: () => ({ data: initialGroupOrder(), loaded: true, loading: false, saving: false }), refresh: async () => {}, reorder: async () => true, clearError: () => {} }
   return renderToStaticMarkup(createElement(MyFocusBoard, { controller, groupOrder }))
 }
+
+test('后台随记进度区分提交、生成、保存归档、待确认与失败，不提前显示成功', () => {
+  const task = { sessionId: 'a', ideaId: 'test', title: '测试' }
+  const draft = { title: '测试', content: '测试摘要', partial: false }
+  assert.equal(summaryProgress(undefined, false), undefined)
+  assert.equal(summaryProgress(undefined, true)?.label, '正在提交…')
+  assert.equal(summaryProgress(undefined, false, '请求失败')?.error, '请求失败')
+  assert.equal(summaryProgress({ ...task, status: 'running' }, false)?.label, '生成摘要中')
+  assert.equal(summaryProgress({ ...task, status: 'completing', draft }, false)?.label, '保存并归档中')
+  assert.equal(summaryProgress({ ...task, status: 'ready', draft }, false)?.label, '草稿待确认')
+  assert.equal(summaryProgress({ ...task, status: 'ready', draft, completionError: '未保存' }, false)?.label, '自动完成失败')
+  assert.equal(summaryProgress({ ...task, status: 'failed', error: '超时' }, false)?.label, '摘要生成失败')
+  assert.equal(summaryProgress({ ...task, status: 'completed' }, false)?.label, '已保存并归档')
+})
 
 test('最近默认六条，展开十二条，所有最近卡片都能单独移除', () => {
   const sessions = Array.from({ length: 14 }, (_, i) => session(String(i)))

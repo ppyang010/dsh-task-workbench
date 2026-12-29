@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
+import { gunzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 const root = new URL('../', import.meta.url)
 const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
 for (const name of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'README.md', 'LICENSE', 'CHANGELOG.md']) assert.ok((await stat(new URL(name, root))).isFile(), `安装包缺少 ${name}`)
@@ -9,6 +11,14 @@ assert.ok(client.includes(`id:${JSON.stringify(pkg.name)}`))
 assert.ok(client.includes('require("react")'))
 assert.ok(!client.includes('__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'), '不应打入第二份 React')
 const host = await readFile(new URL('lib/index.js', root), 'utf8')
+const library = gunzipSync(await readFile(new URL('vendor/mermaid/mermaid-11.17.2.js.gz', root)))
+assert.ok(client.includes(createHash('sha256').update(library).digest('hex')) && !client.includes('__esbuild_esm_mermaid_nm'))
+assert.ok((await readFile(new URL('vendor/mermaid/LICENSE', root), 'utf8')).includes('MIT License'))
+assert.match(host, /async diagramChunk\(index\)/)
+const beautiful = gunzipSync(await readFile(new URL('vendor/mermaid/beautiful/beautiful-mermaid-1.1.3.js.gz', root)))
+assert.ok(client.includes(createHash('sha256').update(beautiful).digest('hex')) && !beautiful.toString().includes('</script'))
+assert.match(host, /async beautifulChunk\(index\)/)
+for (const name of ['beautiful-mermaid', 'elkjs', 'entities']) assert.ok((await stat(new URL(`vendor/mermaid/beautiful/LICENSE-${name}`, root))).isFile())
 assert.match(host, /from "yaml"/, '宿主应以 Node 模块方式加载 YAML')
 assert.match(host, /async mutate\(request\)/)
 assert.match(host, /async outline\(request\)/)

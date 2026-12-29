@@ -4,6 +4,8 @@ import { policyLabels, useFocusGroups, useFocusPolicies } from './useFocusGroups
 import { activityTime, orderByActivity, workspacePreview, type FocusPolicy } from './board-helpers.js'
 import { OrganizeFocus } from './OrganizeFocus.tsx'
 import { WorkspaceFocus } from './WorkspaceFocus.tsx'
+import { DiagramSettings } from './Mermaid.tsx'
+import { SummaryProgress, summaryProgress } from './SummaryProgress.tsx'
 import { activitySections, useBoardLayout } from './adaptive.ts'
 import { CompletedDrawer } from './CompletedDrawer.tsx'
 import { RecentSessions, RecentSettings } from './RecentSessions.tsx'
@@ -154,8 +156,8 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const [summaries, setSummaries] = useState(initialSummaryState)
   const [summaryError, setSummaryError] = useState<string>()
   const [discardingSummary, setDiscardingSummary] = useState<string>()
-  const [summaryStartError, setSummaryStartError] = useState<{ sessionId: string; message: string }>()
-  const [startingSummary, setStartingSummary] = useState<string>()
+  const [summaryStartsState, setSummaryStartsState] = useState(new Map<string, string>())
+  const [backgroundIds, setBackgroundIds] = useState(new Set<string>())
   const summaryStarts = useRef(new Set<string>())
   const acceptSummaries = useCallback((next: SummaryState) => {
     setSummaries(previous => next.revision >= previous.revision ? next : previous)
@@ -176,24 +178,42 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const startSummary = async (target: SummaryTarget, retry = false) => {
     if (!ideas || summaryStarts.current.has(target.sessionId)) return
     summaryStarts.current.add(target.sessionId)
-    setStartingSummary(target.sessionId)
-    setSummaryStartError(undefined)
+    setSummaryStartsState(previous => new Map(previous).set(target.sessionId, ''))
+    let failure: string | undefined
     try {
       const current = await ideas.readSummaries()
+      setSummaryError(undefined)
       acceptSummaries(current)
       const existing = current.tasks.find(task => task.sessionId === target.sessionId)
       if (!existing || (retry && existing.status === 'failed')) acceptSummaries(await ideas.startSummary(target, state.board.settings.autoCompleteSummary))
     } catch (reason) {
-      setSummaryStartError({ sessionId: target.sessionId, message: reason instanceof Error ? reason.message : '摘要任务提交失败，请重试。' })
+      failure = (reason instanceof Error && reason.message) || '摘要任务提交失败，请重试。'
       void refreshSummaries()
     } finally {
       summaryStarts.current.delete(target.sessionId)
-      setStartingSummary(id => id === target.sessionId ? undefined : id)
+      setSummaryStartsState(previous => {
+        const next = new Map(previous)
+        if (failure) next.set(target.sessionId, failure)
+        else next.delete(target.sessionId)
+        return next
+      })
     }
   }
   const openSummary = (target: SummaryTarget) => {
-    setModal({ type: 'idea-archive', target })
+    if (state.board.settings.autoCompleteSummary) {
+      setBackgroundIds(previous => new Set(previous).add(target.sessionId))
+    } else setModal({ type: 'idea-archive', target })
     void startSummary(target)
+  }
+  const tasksById = useMemo(() => new Map(summaries.tasks.map(task => [task.sessionId, task])), [summaries])
+  const cardProgress = (sessionId: string, title: string) => {
+    if (!ideas || !onViewIdea) return null
+    const task = tasksById.get(sessionId)
+    if (!backgroundIds.has(sessionId) && !(state.board.settings.autoCompleteSummary && task && task.status !== 'completed')) return null
+    const pending = summaryStartsState.get(sessionId)
+    const value = summaryProgress(task, pending === '', pending)
+    if (!value) return null
+    return <SummaryProgress value={value} view={() => setModal({ type: 'idea-archive', target: { sessionId, title: title.slice(0, 300) } })} />
   }
   const [pending, setPending] = useState(false)
   const pendingRef = useRef(false)
@@ -525,8 +545,8 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
 
   const summaryDialog = ideas && onViewIdea ? (target: SummaryTarget, back: () => void) => <IdeaArchiveDialog key={target.sessionId}
     target={target} task={summaries.tasks.find(task => task.sessionId === target.sessionId)}
-    taskError={summaryStartError?.sessionId === target.sessionId ? summaryStartError.message : summaryError}
-    ideas={ideas} board={controller} starting={startingSummary === target.sessionId}
+    taskError={summaryStartsState.get(target.sessionId) || summaryError}
+    ideas={ideas} board={controller} starting={summaryStartsState.get(target.sessionId) === ''}
     onStart={() => { void startSummary({ sessionId: target.sessionId, title: target.title }, true) }}
     onFinish={async id => acceptSummaries(await ideas.finishSummary(id))}
     onClose={back} onViewIdea={id => { setModal(null); setWorkspaceDialog(undefined); onViewIdea(id) }} /> : undefined
@@ -597,6 +617,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       {error && <div className="dtw-banner dtw-banner-error" role="alert"><Icon name="warning" /><p>{error}</p><button type="button" className="dtw-icon-button" aria-label="关闭错误提示" onClick={() => { setLocalError(undefined); controller.clearError(); groupOrder?.clearError() }}><Icon name="close" /></button></div>}
       {(filtered || busy) && <div className="dtw-results" role="status"><span>{filtered ? `显示 ${visible.length} / ${homeRows.length} 条关注` : '正在同步保存…'}</span>{filtered && <button type="button" className="dtw-text-button" onClick={() => { setQuery(''); setWorkspace(''); setStatus('') }}>清除筛选</button>}</div>}
       {controller.collapseRecent && controller.controlRecent && <RecentSessions control={controller.controlRecent} state={state} watched={watchedIds} disabled={selectionDisabled || selecting || !state.runtimeReady}
+        cardProgress={cardProgress}
         onUnfollow={unfollow} onNotice={message => { setNotice(message); setUndo(null) }}
         onRename={session => { controller.clearError(); setLocalError(undefined); setModal({ type: 'rename', sessionId: session.id, title: session.title }) }}
         onArchive={controller.archiveSessions ? session => showArchive([{id: session.id, title: session.title}]) : undefined}
@@ -696,6 +717,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
                     onClick={() => openWorkspace(group)}>查看全部 {group.rows.length} 条<Icon name="expand" /></button>}
                 </div></section>
               const renderCard = (row: BoardRow) => <SessionCard
+                    progress={!row.mirrored && cardProgress(row.entry.sessionId, row.title)} autoSummary={!!state.board.settings.autoCompleteSummary}
                     activity={!!band}
                     selecting={selecting} selected={selected.has(row.entry.sessionId)} onSelect={() => toggleSelected(row.entry.sessionId)}
                     draft={noteDrafts[row.entry.sessionId] ?? null} setDraft={draft => setNoteDrafts(previous => { const next = { ...previous }; if (draft) next[row.entry.sessionId] = draft; else delete next[row.entry.sessionId]; return next })}
@@ -885,6 +907,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
           disabled={disabled} connected={state.connected} loadCatalog={controller.loadModelCatalog} command={command} />
         {controller.suggestTitle && <TitleSettings value={state.board.titleOptions} disabled={disabled} command={command} />}
         {controller.controlRecent && <RecentSettings state={state} control={controller.controlRecent} />}
+        <DiagramSettings />
         <section>
           <strong>自动纳入</strong>
           <p>开启后，普通会话开始新一轮时加入「我的关注」，包括已有会话续聊。只打开查看不会纳入，也不会回扫历史；关闭时保留已有关注。</p>
@@ -919,7 +942,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
         </section>
         <section>
           <strong>摘要生成后自动保存并归档</strong>
-          <p>开启后，主动提交的新摘要会在后台保存为随记，并归档原会话，无需逐条确认。可从「摘要任务」查看结果和重试失败的步骤。</p>
+          <p>开启后，从卡片发起「存为随记并归档」会直接后台处理，保存成功后自动归档。点击卡片进度或「摘要任务」可查看详情和重试失败的步骤。</p>
           <div className="dtw-auto">
             <span className="dtw-auto-title">{state.board.settings.autoCompleteSummary ? '已开启' : '已关闭'}</span>
             <button type="button" role="switch" className="dtw-switch" aria-label="摘要生成后自动保存并归档" aria-checked={state.board.settings.autoCompleteSummary} disabled={disabled} onClick={() => {

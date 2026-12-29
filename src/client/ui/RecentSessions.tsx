@@ -14,6 +14,7 @@ function elapsed(at: number, now: number) {
 }
 
 interface RecentProps {
+  cardProgress?(id: string, title: string): React.ReactNode
   onArchive?(session: SessionView): void; onIdeaArchive?(session: SessionView): void
   onSuggestTitle?(session: SessionView): void; onBatchTitle?(id: string, ids: string[]): void
   undoTitle?(id: string): (() => void) | undefined
@@ -79,7 +80,7 @@ function RecentMenu({ session, actions, ids }: { session: SessionView; actions: 
         <button type="button" onClick={() => run(() => copy(false))}><Icon name="copy" />复制 ID</button>
         <button type="button" onClick={() => run(() => copy(true))}><Icon name="copy" />复制名称和 ID</button>
       </div>
-      <SessionOperations title={title} unavailable={actions.disabled || !session.openable} batchDisabled={actions.disabled}
+      <SessionOperations autoSummary={!!actions.state.board.settings.autoCompleteSummary} title={title} unavailable={actions.disabled || !session.openable} batchDisabled={actions.disabled}
         sidechat={!!session.sidechat} run={run} onRename={() => actions.onRename(session)}
         onSuggestTitle={actions.onSuggestTitle && (() => actions.onSuggestTitle?.(session))}
         onBatchTitle={actions.onBatchTitle && (() => actions.onBatchTitle?.(id, ids))} onUndoTitle={actions.undoTitle?.(id)}
@@ -164,8 +165,10 @@ export function RecentSessions(props: RecentProps) {
       </div>
       <footer className="dtw-card-actions">
         <div className="dtw-card-info">
+          {props.cardProgress?.(id, session.title) || <>
           <time className="dtw-card-updated" title={`最近打开于 ${formatUpdatedAt(at)}`}>{elapsed(at, now)}</time>
           <span className="dtw-source" title={session.workspaceTitle}>{session.workspaceTitle}</span>
+          </>}
         </div>
         <button type="button" className="dtw-button dtw-card-open" disabled={unavailable} onClick={() => onOpen(id)}
           aria-label={`打开最近对话：${session.title}`}><Icon name="arrow" />打开对话</button>

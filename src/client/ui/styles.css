@@ -1,3 +1,23 @@
+@keyframes dtw-document-code { from { outline-offset: 0; } to { outline-offset: 0; } }
+[data-document-markdown] .md-code-block { animation: dtw-document-code 1ms; }
+.dtw-doc-graph:has(.dtw-graph > img) + .md-code-block { display: none !important; }
+.dtw-graph { min-width: 0; margin-block: 6px; color: var(--dsw-alias-label-primary, CanvasText); }
+.dtw-graph-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px 8px; font-size: 12px; background: light-dark(#f3f5f7,#292c31); border-radius: 7px; }
+.dtw-graph-tools strong { font-size: 12px; font-weight: 600; margin-right: 6px; }
+.dtw-graph-tools span { flex: 1 1 auto; color: var(--dsw-alias-label-secondary, inherit); overflow-wrap: anywhere; }
+.dtw-graph button { font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 3px 7px; cursor: pointer; }
+.dtw-graph button:hover, .dtw-graph button:first-of-type { background: light-dark(#fff,#383b41); border-color: var(--dsw-alias-border-l2, #8884); }
+.dtw-graph button:disabled { cursor: progress; opacity: .55; }
+.dtw-graph .dtw-graph-source[hidden] { display: none; }
+.dtw-graph[data-graph-theme=dark] { color-scheme: dark; }
+.dtw-graph[data-graph-theme=light] { color-scheme: light; }
+.dtw-graph[data-graph-theme] { border: 1px solid light-dark(#dfe5eb,#39434e); border-radius: 10px; background: light-dark(#f8fafb,#1c2026); overflow: hidden; }
+.dtw-graph[data-graph-theme] .dtw-graph-tools { border-radius: 0; border-bottom: 1px solid light-dark(#e4e9ee,#353e49); background: transparent; color: light-dark(#3c4f60,#dce4eb); }
+.dtw-graph > img, .dtw-graph dialog img { display: block; width: 100%; max-height: 65dvh; object-fit: contain; background: light-dark(#f8fafb,#1c2026); }
+.dtw-graph dialog { width: min(94vw,1600px); max-height: 94dvh; margin: auto; padding: 12px; border: 1px solid #8884; border-radius: 12px; color: CanvasText; background: Canvas; }
+.dtw-graph dialog::backdrop { background: #1118; }
+.dtw-graph dialog img { height: 80dvh; max-height: 80dvh; }
+.dtw-graph dialog button { display: block; margin-left: auto; }
 .dtw-root {
   --dtw-fallback-bg: #f7f8f5;
   --dtw-fallback-surface: #ffffff;
@@ -935,6 +955,16 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-band .dtw-card-info { align-items: center; gap: 3px 7px; }
 .dtw-root .dtw-origin { font-size: 11px; padding: 1px 5px; background: var(--dtw-soft); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; color: var(--dtw-muted); }
 .dtw-root .dtw-elapsed { color: var(--dtw-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dtw-root .dtw-summary-progress { display: inline-flex; align-items: center; gap: 5px; padding: 1px 0; border: 0; background: transparent; color: var(--dtw-accent); font-size: 11px; white-space: nowrap; min-width: 0; }
+.dtw-root .dtw-summary-progress span { overflow: hidden; text-overflow: ellipsis; }
+.dtw-root .dtw-summary-progress:hover { text-decoration: underline; }
+.dtw-root .dtw-summary-progress[data-error=true] { color: var(--dtw-danger); }
+.dtw-root .dtw-summary-progress i { flex: none; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.dtw-root .dtw-summary-progress[data-active=true] i { width: 10px; height: 10px; background: transparent; border: 1.5px solid currentColor; border-right-color: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .dtw-root .dtw-summary-progress[data-active=true] i { animation: dtw-summary-turn .9s linear infinite; }
+  @keyframes dtw-summary-turn { to { transform: rotate(360deg); } }
+}
 .dtw-root .dtw-band[data-dtw-pane=waiting] .dtw-card-open { color: #fff; background: #aa5304; border-color: transparent; }
 .dtw-root .dtw-band[data-dtw-pane=unread] .dtw-card-open { color: #fff; background: #3461ba; border-color: transparent; }
 .dtw-root .dtw-band .dtw-card-open:hover { filter: brightness(1.12); }

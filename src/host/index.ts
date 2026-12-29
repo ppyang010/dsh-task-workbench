@@ -1,4 +1,7 @@
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { readFile } from 'node:fs/promises'
+import { z } from 'zod'
+import { chunkBytes, diagramAsset, beautifulAsset, type DiagramKind } from '../shared/diagram.ts'
 import { watchArchived } from './archive-watch.ts'
 import { TitleSuggestions } from './title.ts'
 import { directTitleRequest, titleKey, titleRequest } from '../shared/title.ts'
@@ -36,6 +39,20 @@ class WorkbenchRemote extends TypertRemoteService {
   }) }
   @Remote('recent')
   async recent(request: unknown) { return this.respond(async () => (await this.workbench.recent).run(request)) }
+  private diagramFiles = new Map<DiagramKind, Promise<Buffer>>()
+  // 只传固定静态资源，不接收会话、图表源码、任意路径或网址。
+  @Remote('diagramChunk')
+  async diagramChunk(index: unknown) { return this.assetChunk('native', index) }
+  @Remote('beautifulChunk')
+  async beautifulChunk(index: unknown) { return this.assetChunk('beautiful', index) }
+  private assetChunk(kind: DiagramKind, index: unknown) { return this.respond(async () => {
+    const start = z.number().int().min(0).max(7).parse(index) * chunkBytes
+    const asset = kind === 'beautiful' ? beautifulAsset : diagramAsset
+    if (!this.diagramFiles.has(kind)) this.diagramFiles.set(kind, readFile(new URL(`../vendor/mermaid/${asset}`, import.meta.url)).catch(error => { this.diagramFiles.delete(kind); throw error }))
+    const bytes = await this.diagramFiles.get(kind)!
+    if (start >= bytes.length) throw new Error('资源分段超出范围')
+    return { data: bytes.subarray(start, start + chunkBytes).toString('base64'), count: Math.ceil(bytes.length / chunkBytes) }
+  }) }
   @Remote({ name: 'outline', resources: { session: value => outlineRequest.parse(value).sessionId } })
   async outline(request: unknown) { return this.respond(async () => {
     const { sessionId } = outlineRequest.parse(request)

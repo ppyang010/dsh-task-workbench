@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { positionCardMenu } from './card-menu-position.ts'
 import { activityAction } from './adaptive.ts'
 import { cardActions, COLUMNS, STATUS_LABELS, type CardAction, type ColumnId, type RuntimeStatus } from '../../shared/model.js'
@@ -14,12 +14,13 @@ export interface NoteDraft { text: string; expectedVersion: number }
 type SessionActions = Pick<SessionCardProps, 'onRename' | 'onSuggestTitle' | 'onBatchTitle' | 'onUndoTitle' | 'onArchive' | 'onIdeaArchive'>
 
 export function SessionOperations({ title, unavailable, sidechat, batchDisabled, editNote, hasNote, run,
-  onArchive, onIdeaArchive, onRename, onSuggestTitle, onBatchTitle, onUndoTitle }: SessionActions & {
+  autoSummary, onArchive, onIdeaArchive, onRename, onSuggestTitle, onBatchTitle, onUndoTitle }: SessionActions & {
+  autoSummary?: boolean
   title: string; unavailable: boolean; sidechat: boolean; batchDisabled: boolean
   editNote?(): void; hasNote?: boolean; run(action: () => void): void
 }) {
   return <>
-    {onIdeaArchive && <button type="button" disabled={unavailable} onClick={() => run(onIdeaArchive)} title="将当前对话文字交给 AI 生成摘要，确认后保存并归档"><Icon name="folder" />存为随记并归档</button>}
+    {onIdeaArchive && <button type="button" disabled={unavailable} onClick={() => run(onIdeaArchive)} title={autoSummary ? '后台生成摘要，随记保存成功后自动归档原会话' : '将当前对话文字交给 AI 生成摘要，确认后保存并归档'}><Icon name="folder" />存为随记并归档</button>}
     <button type="button" disabled={unavailable || !onArchive} onClick={() => run(() => onArchive?.())} aria-label={`归档会话：${title}`} title="调用 DSH 原生归档；运行中的活动不会被强制停止"><Icon name="folder" />归档会话</button>
     <details className="dtw-card-extra"><summary>{editNote ? '备注与改名' : '改名'}</summary>
       {editNote && <button type="button" disabled={batchDisabled} onClick={editNote} aria-label={`${hasNote ? '编辑' : '添加'}备注：${title}`}><Icon name="edit" />{hasNote ? '编辑备注' : '添加备注'}</button>}
@@ -32,6 +33,8 @@ export function SessionOperations({ title, unavailable, sidechat, batchDisabled,
 }
 
 export interface SessionCardProps {
+  progress?: ReactNode
+  autoSummary?: boolean
   activity?: boolean
   selecting?: boolean
   selected?: boolean
@@ -71,7 +74,7 @@ function ObservedTime({ since }: { since: number }) {
   return <span className="dtw-elapsed" title="本窗口连续观察到的运行时间，不含更早的执行时间">已观察 {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
 }
 
-export function SessionCard({ activity, selecting = false, selected = false, onSelect, draft, setDraft, row, range, onOrder, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onSuggestTitle, onBatchTitle, onUndoTitle, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
+export function SessionCard({ progress, autoSummary, activity, selecting = false, selected = false, onSelect, draft, setDraft, row, range, onOrder, busy, opening, dragging, dropBefore, dropAfter, onOpen, onRename, onSuggestTitle, onBatchTitle, onUndoTitle, onArchive, onIdeaArchive, onUnfollow, onMove, onNote, onDragStart, onDragEnd, onNotice }: SessionCardProps) {
   const action = activity ? activityAction(row) : '打开对话'
   const detail = !activity ? undefined : row.status === 'waiting' ? row.session?.activityDetail || row.session?.waitingLabel || '打开会话查看待确认事项'
     : row.status === 'unread' ? (row.session?.completionFailed ? '本轮执行失败，请查看异常详情' : '有未读的执行结果') : undefined
@@ -181,10 +184,12 @@ export function SessionCard({ activity, selecting = false, selected = false, onS
     {row.unavailableReason && <p className="dtw-card-unavailable"><Icon name="info" />{row.unavailableReason}</p>}
     <footer className="dtw-card-actions">
       <div className="dtw-card-info">
+        {progress || <>
         {activity && <span className="dtw-origin" title={row.workspaceTitle}>{row.workspaceTitle}</span>}
         {activity && row.status === 'running' && row.session?.observedSince ? <ObservedTime since={row.session.observedSince} /> :
           <time className="dtw-card-updated" title={stamp ? `会话更新时间 ${new Date(updatedAt).toLocaleString('zh-CN', { hour12: false })}（不等同于上次 AI 回复时间）` : '更新时间未知'} dateTime={stamp ?? undefined}>{formatUpdatedAt(updatedAt)}</time>}
         {!activity && <span className="dtw-source"><span className="dtw-sr-only">关注来源：</span>{row.entry.source === 'sidechat' ? '侧聊自动纳入' : row.entry.source === 'auto' ? '自动纳入' : '手动关注'}</span>}
+        </>}
       </div>
       <button type="button" className="dtw-button dtw-card-open" disabled={disabled || opening || !!row.unavailableReason} onClick={onOpen} aria-label={`${action}：${row.title}`} title={row.unavailableReason || (editing ? '先保存或取消备注' : '返回原生会话页面')}><Icon name="arrow" />{opening ? '正在打开…' : action}</button>
       <details className="dtw-card-menu" ref={menu} onToggle={event => {
@@ -214,7 +219,7 @@ export function SessionCard({ activity, selecting = false, selected = false, onS
             <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(false) })} aria-label={`复制 Session ID：${row.title}`}><Icon name="copy" />复制 ID</button>
             <button type="button" disabled={disabled} onClick={() => menuAction(() => { void copySession(true) })} aria-label={`复制名称和 ID：${row.title}`}><Icon name="copy" />复制名称和 ID</button>
           </div>
-          <SessionOperations title={row.title} run={menuAction} unavailable={disabled || opening || !!row.unavailableReason}
+          <SessionOperations autoSummary={autoSummary} title={row.title} run={menuAction} unavailable={disabled || opening || !!row.unavailableReason}
             sidechat={row.entry.source === 'sidechat' || !!row.session?.sidechat} batchDisabled={disabled || opening}
             editNote={row.mirrored ? undefined : editNote} hasNote={!!row.entry.note} onRename={onRename}
             onSuggestTitle={row.session?.subagent ? undefined : onSuggestTitle} onBatchTitle={onBatchTitle} onUndoTitle={onUndoTitle}

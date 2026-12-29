@@ -8,6 +8,7 @@ import { GroupOrderController } from './group-order-controller.ts'
 import { WorkbenchPage } from './ui/WorkbenchPage.tsx'
 import { registerHeaderEntry } from './header-entry.tsx'
 import { registerOutline } from './ui/Outline.tsx'
+import { installDiagrams } from './ui/Mermaid.tsx'
 import { TurnActions } from './turn-actions.ts'
 import { installReadingMemory } from './reading-memory.ts'
 import { registerSessionCopy } from './session-copy.tsx'
@@ -37,6 +38,8 @@ export function apply(ctx: any): void {
     disposers.push(turns.install())
     disposers.push(installReadingMemory(ctx))
     const slots = ctx.get('slots')
+    try { disposers.push(installDiagrams(slots, ctx.get('connection').rpc)) }
+    catch { console.warn('[dsh-task-workbench] 当前宿主未提供 Mermaid 围栏，保留原始代码') }
     let locateRequest: { sessionId: string } | undefined
     const locateListeners = new Set<() => void>()
     const subscribeLocate = (listener: () => void) => {
