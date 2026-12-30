@@ -1,4 +1,5 @@
 import { TypeFilter } from './TitleType.tsx'
+import { archiveFeedback } from './archive-feedback.ts'
 import { numberedTitle, splitTitle } from '../../shared/session-number.ts'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { BoardActionsMenu } from './BoardActionsMenu.tsx'
@@ -372,10 +373,12 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     })) { setLocalError('待归档会话已有变化，请重新整理并确认。'); return }
     await perform(async () => {
       const result = await controller.archiveSessions!(ids)
-      const latest = new Map(result.items.map(item => [item.sessionId, item]))
-      const items = current.result ? current.result.items.map(item => latest.get(item.sessionId) ?? item) : result.items
-      setModal({ ...current, result: { ...result, items } })
-      const succeeded = new Set(items.filter(item => item.ok).map(item => item.sessionId))
+      const feedback = archiveFeedback(current.targets, result, current.result)
+      if (feedback.notice) {
+        setModal(current.fromRemoved ? {type:'removed'} : null)
+        setNotice(feedback.notice)
+      } else setModal({ ...current, result: feedback.result })
+      const succeeded = new Set(feedback.result.items.filter(item => item.ok).map(item => item.sessionId))
       setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))))
       setUndo(null)
       return true
@@ -978,7 +981,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
             <section><strong>打开原对话</strong><p>点击卡片标题回到 DSH 原会话，继续使用原生输入与所有现有入口。</p></section>
             <section><strong>整理与排序</strong><p>点击组头可折叠，拖动组头或使用箭头可调整本列分组顺序。卡片菜单支持固定置顶、取消置顶、顶部、底部及上下移动。置顶区和普通区分别排序，筛选隐藏的卡片也参与排序。多选时按分类和工作区分别移动，保留原有先后顺序。拖拽可在组内调整顺序或跨分类移动，保留置顶状态和所属工作区。工作台排序不改变原生侧栏。</p></section>
             <section><strong>折叠分类</strong><p>分类标题旁的箭头可收起或展开该列，至少保留一个展开分类。向折叠列拖入卡片后会展开，折叠只改变显示布局。</p></section>
-            <section><strong>归档会话</strong><p>单条在更多菜单选择归档会话，批量在多选后选择归档所选。确认后调用 DSH 原生归档，不强制停止运行；结果逐条显示，失败项可重试。恢复归档使用 DSH 原生入口。</p></section>
+            <section><strong>归档会话</strong><p>确认一次即可归档，不强制停止运行。全部成功后自动关闭，有异常时显示明细。可在会话管理中恢复。</p></section>
             <section><strong>归档即自动取消关注</strong><p>原会话归档后自动移入已取消关注，已有归档关注也会处理。保留原分类与已保存备注；恢复归档后不会自动重新关注，需手动恢复。未就绪或缺失不视为归档。</p></section>
             <section><strong>取消关注后自动跳过</strong><p>取消关注后可从顶部「更多 → 已取消关注」查看或恢复，分类、已保存备注与可恢复的顺序会保留。升级前的历史记录仅保留 ID，恢复至我的关注。原会话仍在原工作区，自动纳入会跳过排除项，不会停止、归档或删除原会话。</p></section>
             <section><strong>中间列</strong><p>动态区依次展示等待回应、完成未读、运行中和手动待处理。无待处理且最多一条运行时自动切换到双栏；可在筛选栏固定布局。默认同步开启，原卡片不离开「我的关注」；可在设置中关闭。暂时搁置和阶段完成不参与同步。中间列的同步卡片用于查看，分类和排序仍以「我的关注」原卡片为准。</p></section>
@@ -989,14 +992,14 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       </div>
       <footer className="dtw-dialog-footer"><button type="button" className="dtw-button dtw-button-primary" disabled={busy} onClick={closeModal}>完成</button></footer>
     </Dialog>}
-    {modal?.type === 'archive' && <Dialog title={modal.result ? '归档结果' : '归档会话'} description={modal.fromRemoved ? '使用 DSH 原生归档，归档后仍保留这条取消关注记录。运行中的活动不会被强制停止。可在「会话管理」中恢复。' : '使用 DSH 原生归档，成功后自动取消关注，不删除会话。运行中的活动不会被强制停止；批量逐条执行，可能部分成功。可在「会话管理」中恢复。'} busy={busy} onClose={closeModal}>
+    {modal?.type === 'archive' && <Dialog title={modal.result ? '归档结果' : modal.targets.length === 1 ? '归档会话' : `归档 ${modal.targets.length} 条会话`} description={modal.fromRemoved ? '保留取消关注记录，可在会话管理中恢复。' : '归档后取消关注，可在会话管理中恢复。不会强制停止运行。'} busy={busy} onClose={closeModal}>
       <div className="dtw-bulk-preview">
         {modal.result ? <><p role="status">已归档 {modal.result.items.filter(item => item.ok).length} 条，失败 {modal.result.items.filter(item => !item.ok).length} 条。</p><ul>{modal.result.items.map(item => <li key={item.sessionId}><strong>{item.title}</strong>：{item.message}</li>)}</ul>{modal.result.syncWarning && <p role="alert">{modal.result.syncWarning}</p>}</> : <ul>{modal.targets.map(target => <li key={target.id}>{target.title}</li>)}</ul>}
         {error && <p role="alert">{error}</p>}
         {!state.connected && <p role="status">连接已断开，请恢复连接后重试。</p>}
       </div>
       <footer className="dtw-dialog-footer"><button type="button" className="dtw-button" disabled={busy} onClick={closeModal}>{modal.fromRemoved ? '返回已取消关注' : modal.result ? '关闭' : '取消'}</button>
-        {(!modal.result || modal.result.items.some(item => !item.ok)) && <button type="button" className="dtw-button dtw-button-primary" disabled={disabled || !controller.archiveSessions} onClick={() => { void submitArchive() }}>{busy ? '正在归档…' : modal.result ? '重试失败项' : `确认归档 ${modal.targets.length} 条会话`}</button>}
+        {(!modal.result || modal.result.items.some(item => !item.ok)) && <button type="button" className="dtw-button dtw-button-primary" disabled={disabled || !controller.archiveSessions} onClick={() => { void submitArchive() }}>{busy ? '正在归档…' : modal.result ? '重试失败项' : '确认归档'}</button>}
       </footer>
     </Dialog>}
     {modal?.type === 'bulk-unfollow' && <Dialog title="批量取消关注" description={`将取消 ${modal.ids.length} 条所选会话的关注，不会停止、归档或删除原会话。可从「已取消关注」恢复。`} busy={busy} onClose={closeModal}>

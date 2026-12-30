@@ -1,4 +1,5 @@
 import { TypeFilter } from './TitleType.tsx'
+import { archiveFeedback } from './archive-feedback.ts'
 import { splitTitle } from '../../shared/session-number.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { STATUS_LABELS, type ArchiveBatchResult, type Command } from '../../shared/model.ts'
@@ -106,8 +107,10 @@ export function WorkspaceFocus({ name, rows, revision, disabled, busy, error, cl
       if (action === 'idea') start(targets[0])
       else if (action === 'archive') {
         if (!archive) return
-        const next = await archive(sessionIds)
-        setResult(next); setIds(new Set(next.items.filter(item => !item.ok).map(item => item.sessionId)))
+        const { result: next, notice } = archiveFeedback(targets.map(row => ({id:row.entry.sessionId, title:row.title})), await archive(sessionIds))
+        if (notice) setMessage(notice)
+        else setResult(next)
+        setIds(new Set(next.items.filter(item => !item.ok).map(item => item.sessionId)))
       } else {
         const ok = await command(action === 'unfollow' ? { type: 'unfollowMany', sessionIds } : { type: 'organize', action, sessionIds, expectedRevision: review.revision })
         if (!ok) return

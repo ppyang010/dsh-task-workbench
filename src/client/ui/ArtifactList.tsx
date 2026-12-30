@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '../../shared/outline.ts'
 import { artifactType } from '../../shared/outline-groups.ts'
-import { writeSessionClipboard } from '../session-copy.tsx'
+export type CopyArtifact = (turn: number, path: string, mode: 'directory' | 'path' | 'file') => Promise<string>
 
 const paths = {
   '图片':'M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M16 8a1.5 1.5 0 1 0 0 .1Z',
@@ -11,9 +11,18 @@ const paths = {
 }
 
 /** 阅读轮次变化时复用文件区，避免滚动中挂载新按钮。 */
-export const ArtifactList = memo(function ArtifactList({files,preview,notify}:{
+export const ArtifactList = memo(function ArtifactList({files,preview,notify,turn,copy}:{
+  turn:number; copy:CopyArtifact
   files:Artifact[]; preview:(path:string)=>Promise<void>; notify:(text:string)=>void
 }) {
+  const [pending, setPending] = useState<string>()
+  const run = async (path:string, mode:Parameters<CopyArtifact>[2]) => {
+    if (pending) return
+    setPending(path)
+    try { notify(await copy(turn,path,mode)) }
+    catch (e) { notify(e instanceof Error ? e.message : '复制失败，请重试') }
+    finally { setPending(undefined) }
+  }
   return <div className="dtw-artifacts">{files.map(({path,description})=>{
     const type=artifactType(path), name=path.split(/[\\/]/).pop() || path
     return <div className="dtw-asset" key={path} data-kind={type}>
@@ -22,9 +31,10 @@ export const ArtifactList = memo(function ArtifactList({files,preview,notify}:{
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[type]}/></svg>
         <span>{name}</span>
       </button>
-      <button type="button" className="dtw-asset-copy" title="复制文件路径" aria-label={`复制 ${name} 的路径`} onClick={async()=>{
-        try { notify(await writeSessionClipboard(path)?'已复制路径':'复制失败') } catch { notify('复制失败') }
-      }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></svg></button>
+      <button type="button" className="dtw-asset-copy" disabled={!!pending} title="复制所在目录（按住 Shift 点击可复制完整文件路径）" aria-label={`复制 ${name} 所在目录`}
+        onClick={event=>void run(path,event.shiftKey?'path':'directory')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></svg></button>
+      <button type="button" className="dtw-asset-copy" disabled={!!pending} title="复制文件到剪贴板，可粘贴到微信" aria-label={`复制文件 ${name} 到剪贴板`}
+        onClick={()=>void run(path,'file')}>{pending===path?'…':<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></svg>}</button>
     </div>
   })}</div>
 })

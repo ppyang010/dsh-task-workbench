@@ -506,7 +506,8 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-outline .dtw-asset-open svg { color:#4783d6; background:#4783d618; padding:4px; box-sizing:content-box; border-radius:6px; }
 .dtw-outline .dtw-asset[data-kind=图片] .dtw-asset-open svg { color:#299578; background:#29957819; }
 .dtw-outline .dtw-asset[data-kind=安装包与压缩包] .dtw-asset-open svg { color:#c58732; background:#c5873219; }
-.dtw-outline .dtw-asset-copy { flex:none; display:grid; place-items:center; padding:8px; color:var(--dsw-alias-label-secondary); }
+.dtw-outline .dtw-asset-copy { flex:none; display:grid; place-items:center; width:30px; height:30px; padding:0; border-radius:6px; color:var(--dsw-alias-label-secondary); }
+.dtw-outline .dtw-asset-copy:is(:hover,:focus-visible) { background:var(--outline-soft); color:var(--outline-accent); }
 .dtw-picture { position:fixed; inset:0; margin:auto; width:min(92vw,1280px); height:86vh; padding:0; border:1px solid #ffffff22; border-radius:14px; background:#17191e; color:#f4f5f8; box-shadow:0 16px 64px #0006; }
 .dtw-picture[open] { display:flex; flex-direction:column; }
 .dtw-picture::backdrop { background:#090b10a8; }

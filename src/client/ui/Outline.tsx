@@ -5,8 +5,9 @@ import { answerPreview, exactTurn, headings, matchTurn, mergeTurns, outlineMode,
 import { locate, reading, readingAtFrame, viewport, type Place } from '../outline-navigation.ts'
 import { HEADER_SLOT } from '../header-entry.tsx'
 import { groupsFor, createArtifactIndex, artifactTarget, artifactType, turnClock, type GroupMode } from '../../shared/outline-groups.ts'
-import { artifactAddress, sessionPath } from '../artifact-preview.ts'
-import { ArtifactImage, ArtifactList } from './ArtifactList.tsx'
+import { artifactAddress, artifactDirectory, sessionPath } from '../artifact-preview.ts'
+import { ArtifactImage, ArtifactList, type CopyArtifact } from './ArtifactList.tsx'
+import { writeSessionClipboard } from '../session-copy.tsx'
 
 const kind = 'dtw-outline'
 const tabId = 'ppyang010-task-workbench-outline'
@@ -18,11 +19,12 @@ interface Props {
   shown: boolean
   previews: Turn[]
   preview(path:string):Promise<void>
+  copy: CopyArtifact
   load(seq: number): Promise<unknown>
   fetchRows(signal: AbortSignal): Promise<{ rows: Turn[]; partial: boolean }>
 }
 
-function Outline({ sessionId, shown, previews, load, fetchRows, actions, preview }: Props) {
+function Outline({ sessionId, shown, previews, load, fetchRows, actions, preview, copy }: Props) {
   const marks = useSyncExternalStore(actions.subscribe, () => actions.snapshot(sessionId))
   const [stars, setStars] = useState(false)
   const mode = useSyncExternalStore(actions.subscribe, actions.getMode)
@@ -335,7 +337,7 @@ function Outline({ sessionId, shown, previews, load, fetchRows, actions, preview
             }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>}
           </div>
           {mark?.note && <button className="dtw-note" title={mark.note} onClick={e=>void actions.menu(sessionId,row.turn,e.clientX,e.clientY)}>备注 · {excerpt(mark.note,key ? mark.note.toLowerCase().indexOf(key) : -1)}</button>}
-          {files && <ArtifactList files={files.get(row.turn)!} preview={preview} notify={notify}/>}
+          {files && <ArtifactList files={files.get(row.turn)!} preview={preview} notify={notify} turn={row.turn} copy={copy}/>}
           {open && titles.length > 0 && <div className="dtw-outline-children">
             {titles.map(title => <button type="button" className="dtw-outline-heading" key={title.index} style={{paddingInlineStart: 12 + (title.level - 1) * 10}} onClick={() => void go(row, undefined, title)}>{title.title}</button>)}
           </div>}
@@ -388,7 +390,18 @@ export function registerOutline(ctx: any, actions: TurnActions) {
       if (!pane?.openResource) throw new Error('文件预览暂不可用，请复制路径查看')
       await pane.openResource(artifactAddress(sessionId,absolute))
     },[sessionId])
-    return <><Outline key={sessionId} actions={actions} sessionId={sessionId} shown={tab.visible} previews={Array.isArray(data) ? data : empty}
+    const copy = useMemo<CopyArtifact>(()=>async (turn,path,mode)=>{
+      if (mode !== 'file') {
+        const absolute=sessionPath(ctx,sessionId,path)
+        if (!await writeSessionClipboard(mode==='directory'?artifactDirectory(absolute):absolute)) throw new Error('路径复制失败')
+        return mode==='directory'?'已复制所在目录':'已复制完整文件路径'
+      }
+      if (location.protocol!=='dsh-app:' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) throw new Error('请在本机 DSH 桌面复制文件')
+      const reply=await ctx.get('connection').rpc.call('/api',`${RPC_NAMESPACE}/copyArtifact`,{args:{request:{sessionId,turn,path}}},AbortSignal.timeout(20000))
+      if (!reply?.ok || !reply.value?.ok || reply.value.value!==true) throw new Error(reply?.value?.error?.message || '复制文件失败，请重试')
+      return '已复制文件，可粘贴到微信'
+    },[sessionId])
+    return <><Outline key={sessionId} actions={actions} sessionId={sessionId} shown={tab.visible} previews={Array.isArray(data) ? data : empty} copy={copy}
       preview={preview} load={async seq => {
         const session = ctx.get('sessions').binding(sessionId)?.session
         if (!session?.loadThrough) throw new Error('当前会话不支持历史加载')

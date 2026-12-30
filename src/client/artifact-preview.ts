@@ -17,6 +17,12 @@ export function artifactPath(path:string, cwd?:string) {
   return (absolute.startsWith('/')?'/':'')+parts.join('/')
 }
 
+export function artifactDirectory(absolute: string) {
+  const index = absolute.lastIndexOf('/')
+  if (index < 0) throw new Error('找不到文件所在目录')
+  return absolute.slice(0, index === 0 || (index === 2 && absolute[1] === ':') ? index + 1 : index)
+}
+
 export function artifactAddress(sessionId:string,path:string) {
   const encode = (s:string)=>encodeURIComponent(s).replace(/%3A/gi,':')
   return `dsh-resource://file/session/${encode(sessionId)}/${path.split('/').map(encode).join('/')}`

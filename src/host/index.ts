@@ -23,6 +23,7 @@ import { anchorSeq, batchText, outlineText, turnText } from './outline.ts'
 import { openTurnMarks } from './turn-marks.ts'
 import { isSidechat } from '../shared/sidechat.ts'
 import { openNumbers } from './session-number.ts'
+import { fileCopyRequest, copyArtifactFile } from './artifact-clipboard.ts'
 
 export const name = 'ppyang010-task-workbench'
 export const inject = ['storageDomain', 'sessionQuery', 'workspaceRegistry']
@@ -55,6 +56,12 @@ class WorkbenchRemote extends TypertRemoteService {
     const bytes = await this.diagramFiles.get(kind)!
     if (start >= bytes.length) throw new Error('资源分段超出范围')
     return { data: bytes.subarray(start, start + chunkBytes).toString('base64'), count: Math.ceil(bytes.length / chunkBytes) }
+  }) }
+  @Remote({ name: 'copyArtifact', resources: { session: value => fileCopyRequest.parse(value).sessionId } })
+  async copyArtifact(request: unknown) { return this.respond(async () => {
+    const {sessionId,turn,path} = fileCopyRequest.parse(request)
+    const history = await this.ctx.get('sessionQuery').readSession(sessionId)
+    return copyArtifactFile(history, turn, path)
   }) }
   @Remote({ name: 'outline', resources: { session: value => outlineRequest.parse(value).sessionId } })
   async outline(request: unknown) { return this.respond(async () => {
