@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { RECENT_LIMITS, recentMinutes, type RecentControl, type ClientState, type SessionView } from '../../shared/model.ts'
 import { sessionCopyText, writeSessionClipboard } from '../session-copy.tsx'
-import { SessionOperations, StatusBadge } from './SessionCard.tsx'
+import { RenameAction, SessionOperations, StatusBadge } from './SessionCard.tsx'
 import { Icon } from './Icons.tsx'
+import { ReferenceButton } from '../reference-draft.tsx'
 import { formatUpdatedAt, getAddDisabledReason } from './board-helpers.ts'
 
 function elapsed(at: number, now: number) {
@@ -68,21 +69,22 @@ function RecentMenu({ session, actions, ids }: { session: SessionView; actions: 
     action()
   }
   const copy = async (withTitle: boolean) => {
-    const ok = await writeSessionClipboard(withTitle ? sessionCopyText(id, title) : id).catch(() => false)
+    const ok = await writeSessionClipboard(withTitle ? sessionCopyText(id, title, session.number) : id).catch(() => false)
     actions.onNotice(ok ? (withTitle ? '已复制会话名称和 Session ID' : '已复制 Session ID') : '复制失败，请重试')
   }
   return <div className="dtw-card-menu" onClick={event => event.stopPropagation()}>
     <button type="button" ref={trigger} className="dtw-icon-button" disabled={actions.disabled} aria-label={`最近会话更多操作：${title}`} aria-controls={menuId} title="更多操作"><Icon name="more" /></button>
     <div ref={panel} id={menuId} className="dtw-card-menu-panel dtw-recent-menu">
+      {actions.onSuggestTitle && !session.sidechat && <RenameAction title={title} disabled={actions.disabled || !session.openable} run={() => run(() => actions.onSuggestTitle?.(session))} />}
       <button type="button" disabled={actions.disabled || !actions.state.connected} title="仅移除这条访问记录，保留原对话和关注状态" onClick={() => run(() => actions.control({ type: 'remove', id }))}><Icon name="close" />从最近移除</button>
       {!followed && <button type="button" disabled={!!reason || !session.openable} title={reason} onClick={() => run(() => actions.onAdd(id))}><Icon name="plus" />加入我的关注</button>}
+      <ReferenceButton id={id} title={title} disabled={actions.disabled || !session.openable} close={() => run(() => {})} />
       <div className="dtw-menu-copy">
         <button type="button" onClick={() => run(() => copy(false))}><Icon name="copy" />复制 ID</button>
         <button type="button" onClick={() => run(() => copy(true))}><Icon name="copy" />复制名称和 ID</button>
       </div>
       <SessionOperations autoSummary={!!actions.state.board.settings.autoCompleteSummary} title={title} unavailable={actions.disabled || !session.openable} batchDisabled={actions.disabled}
         sidechat={!!session.sidechat} run={run} onRename={() => actions.onRename(session)}
-        onSuggestTitle={actions.onSuggestTitle && (() => actions.onSuggestTitle?.(session))}
         onBatchTitle={actions.onBatchTitle && (() => actions.onBatchTitle?.(id, ids))} onUndoTitle={actions.undoTitle?.(id)}
         onArchive={actions.onArchive && (() => actions.onArchive?.(session))}
         onIdeaArchive={actions.onIdeaArchive && (() => actions.onIdeaArchive?.(session))} />

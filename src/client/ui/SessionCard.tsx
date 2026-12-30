@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { positionCardMenu } from './card-menu-position.ts'
+import { ReferenceButton } from '../reference-draft.tsx'
 import { activityAction } from './adaptive.ts'
 import { cardActions, COLUMNS, STATUS_LABELS, type CardAction, type ColumnId, type RuntimeStatus } from '../../shared/model.js'
 import { Icon } from './Icons.js'
@@ -11,10 +12,17 @@ export function StatusBadge({ status, waitingLabel }: { status: RuntimeStatus; w
 }
 
 export interface NoteDraft { text: string; expectedVersion: number }
-type SessionActions = Pick<SessionCardProps, 'onRename' | 'onSuggestTitle' | 'onBatchTitle' | 'onUndoTitle' | 'onArchive' | 'onIdeaArchive'>
+type SessionActions = Pick<SessionCardProps, 'onRename' | 'onBatchTitle' | 'onUndoTitle' | 'onArchive' | 'onIdeaArchive'>
+
+export function RenameAction({ title, disabled, run }: {title: string; disabled: boolean; run: () => void}) {
+  return <button type="button" className="dtw-menu-rename" disabled={disabled} aria-haspopup="dialog"
+    title="AI 智能重命名" aria-label={`AI 智能重命名：${title}`} onClick={event => { event.stopPropagation(); run() }}>
+    <Icon name="edit" />AI 智能重命名
+  </button>
+}
 
 export function SessionOperations({ title, unavailable, sidechat, batchDisabled, editNote, hasNote, run,
-  autoSummary, onArchive, onIdeaArchive, onRename, onSuggestTitle, onBatchTitle, onUndoTitle }: SessionActions & {
+  autoSummary, onArchive, onIdeaArchive, onRename, onBatchTitle, onUndoTitle }: SessionActions & {
   autoSummary?: boolean
   title: string; unavailable: boolean; sidechat: boolean; batchDisabled: boolean
   editNote?(): void; hasNote?: boolean; run(action: () => void): void
@@ -25,7 +33,6 @@ export function SessionOperations({ title, unavailable, sidechat, batchDisabled,
     <details className="dtw-card-extra"><summary>{editNote ? '备注与改名' : '改名'}</summary>
       {editNote && <button type="button" disabled={batchDisabled} onClick={editNote} aria-label={`${hasNote ? '编辑' : '添加'}备注：${title}`}><Icon name="edit" />{hasNote ? '编辑备注' : '添加备注'}</button>}
       <button type="button" disabled={unavailable || sidechat} onClick={() => run(onRename)} aria-label={`修改会话名：${title}`}><Icon name="edit" />修改会话名</button>
-      {onSuggestTitle && <button type="button" disabled={unavailable || sidechat} onClick={() => run(onSuggestTitle)} aria-label={`AI 智能重命名：${title}`}><Icon name="edit" />AI 智能重命名</button>}
       {onBatchTitle && <button type="button" disabled={batchDisabled} onClick={() => run(onBatchTitle)}><Icon name="edit" />批量智能重命名</button>}
       {onUndoTitle && <button type="button" disabled={unavailable} onClick={() => run(onUndoTitle)}><Icon name="edit" />撤销智能重命名</button>}
     </details>
@@ -81,6 +88,7 @@ export function SessionCard({ progress, autoSummary, activity, selecting = false
   const updatedAt = row.session?.updatedAt ?? 0
   const stamp = updatedAt > 0 ? new Date(updatedAt).toJSON() : null
   const pinAction = row.entry.pinned ? 'unpin' : 'pin'
+  const suggest = row.session?.subagent || row.session?.sidechat || row.entry.source === 'sidechat' ? undefined : onSuggestTitle
   const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -137,7 +145,7 @@ export function SessionCard({ progress, autoSummary, activity, selecting = false
   const finishEditing = () => { setDraft(null); title.current?.focus() }
   const menuAction = (action: () => void) => { closeMenu(true); action() }
   const copySession = (includeName: boolean) => {
-    const text = includeName ? sessionCopyText(row.entry.sessionId, row.title) : row.entry.sessionId
+    const text = includeName ? sessionCopyText(row.entry.sessionId, row.title, row.session?.number) : row.entry.sessionId
     void (async () => {
       let ok = false
       try { ok = await writeSessionClipboard(text) } catch { /* 写入异常按失败提示。 */ }
@@ -203,6 +211,8 @@ export function SessionCard({ progress, autoSummary, activity, selecting = false
       }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeMenu() }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(true) } }}>
         <summary ref={menuTrigger} className="dtw-icon-button" aria-label={`更多操作：${row.title}`} aria-disabled={disabled} tabIndex={disabled ? -1 : 0} onClick={event => { if (disabled) event.preventDefault() }} onKeyDown={event => { if (disabled && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }} title="复制、移动分类、修改会话名、备注、排序与取消关注"><Icon name="more" /></summary>
         <div className="dtw-card-menu-panel">
+          {suggest && <RenameAction title={row.title} disabled={disabled || opening || !!row.unavailableReason} run={() => menuAction(suggest)} />}
+          <ReferenceButton id={row.entry.sessionId} title={row.title} disabled={disabled || !!row.unavailableReason} close={() => closeMenu(true)} />
           <div className="dtw-menu-move" role="group" aria-label="移动到">
             <span>移动到</span>
             {COLUMNS.filter(column => column.id !== row.entry.columnId).map(column => <button key={column.id} type="button" disabled={moveDisabled} aria-label={`移到${column.title}：${row.title}`} title={row.mirrored ? '请在「我的关注」原卡片移动' : undefined} onClick={() => menuAction(() => onMove(column.id))}>{column.title}</button>)}
@@ -222,7 +232,7 @@ export function SessionCard({ progress, autoSummary, activity, selecting = false
           <SessionOperations autoSummary={autoSummary} title={row.title} run={menuAction} unavailable={disabled || opening || !!row.unavailableReason}
             sidechat={row.entry.source === 'sidechat' || !!row.session?.sidechat} batchDisabled={disabled || opening}
             editNote={row.mirrored ? undefined : editNote} hasNote={!!row.entry.note} onRename={onRename}
-            onSuggestTitle={row.session?.subagent ? undefined : onSuggestTitle} onBatchTitle={onBatchTitle} onUndoTitle={onUndoTitle}
+            onBatchTitle={onBatchTitle} onUndoTitle={onUndoTitle}
             onArchive={onArchive} onIdeaArchive={row.mirrored ? undefined : onIdeaArchive} />
           <button type="button" className="dtw-menu-danger" disabled={disabled} onClick={() => menuAction(onUnfollow)} aria-label={`取消关注：${row.title}`}><Icon name="close" />取消关注</button>
         </div>

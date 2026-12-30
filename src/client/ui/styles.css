@@ -18,6 +18,9 @@
 .dtw-graph dialog::backdrop { background: #1118; }
 .dtw-graph dialog img { height: 80dvh; max-height: 80dvh; }
 .dtw-graph dialog button { display: block; margin-left: auto; }
+.dtw-root .dtw-ws-name { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.dtw-root .dtw-archive-filter:has(select) { flex-wrap: wrap; }
+.dtw-root .dtw-toolbar:has([aria-label="筛选会话类型"]) { flex-wrap: wrap; }
 .dtw-root {
   --dtw-fallback-bg: #f7f8f5;
   --dtw-fallback-surface: #ffffff;
@@ -522,6 +525,12 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-turn-toast { z-index: 10000; bottom: 60px; left: 50%; transform: translateX(-50%); padding: 9px 16px; pointer-events: none; }
 .dtw-header-entry { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 9px; border: 1px solid var(--dsw-alias-border-l2, #d5d8dc); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary, #737983); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .dtw-header-entry:hover { background: var(--dsw-alias-interactive-bg-hover, rgb(128 128 128 / 10%)); }
+.dtw-header-entry.dtw-header-more { padding-inline: 8px; }
+.dtw-header-actions-popup { box-sizing: border-box; position: fixed; inset: auto; margin: 0; padding: 5px; width: min(224px, calc(100vw - 16px)); max-height: calc(100dvh - 70px); overflow: auto; background: var(--dsw-alias-bg-elevated, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 1px solid var(--dsw-alias-border-l2, #8884); border-radius: 10px; box-shadow: 0 6px 24px #0002; }
+.dtw-header-actions-popup [data-dtw-side-actions]:not(:empty) { border-top: 1px solid var(--dsw-alias-border-l2, #8884); padding-top: 4px; margin-top: 4px; }
+.dtw-header-actions-popup button { box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 35px; border: 0; padding: 6px 10px; border-radius: 6px; color: inherit; background: transparent; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.dtw-header-actions-popup button:is(:hover,:focus-visible):not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, #8882); }
+.dtw-header-actions-popup button:disabled { opacity: .45; cursor: default; }
 .dtw-header-entry:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #718bc2); outline-offset: 2px; }
 
 .dtw-root .dtw-card-meta { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin-top: 3px; min-width: 0; color: var(--dtw-muted); font-size: 11px; line-height: 1.45; }
@@ -597,6 +606,15 @@ body[data-ds-dark-theme] .dtw-root,
 .dtw-root .dtw-card-extra > summary { padding: 6px 8px; cursor: pointer; font-size: 12px; color: var(--dtw-muted); }
 .dtw-root .dtw-card-extra > summary:hover { background: var(--dtw-soft); }
 .dtw-root .dtw-card-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; min-width: 0; }
+.dtw-root .dtw-card-menu .dtw-card-menu-panel { width: 236px; padding: 6px; border-radius: 10px; gap: 1px; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-rename { color: var(--dtw-accent); font-weight: 600; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-move { border: 0; padding: 4px 6px; gap: 5px; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-move:not(.dtw-menu-order) { border-top: 1px solid var(--dtw-line); padding-top: 7px; margin-top: 3px; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-move button { min-height: 25px; color: var(--dtw-text); }
+.dtw-root .dtw-card-menu-panel .dtw-menu-copy { border-block: 1px solid var(--dtw-line); padding-block: 3px; margin-block: 3px; }
+.dtw-root .dtw-card-menu-panel .dtw-menu-copy button { justify-content: center; }
+.dtw-root .dtw-card-menu-panel .dtw-card-extra { border-bottom: 1px solid var(--dtw-line); padding-bottom: 3px; margin-bottom: 3px; }
+.dtw-root.dtw-header-rename-layer { position: fixed; inset: 0; z-index: 2147483600; background: transparent; }
 .dtw-root .dtw-card-head .dtw-status { max-width: 45%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .dtw-root .dtw-card-menu-panel button { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; font-size: 12px; text-align: left; white-space: nowrap; }
 .dtw-root .dtw-card-menu-panel button:not(:disabled):hover { background: var(--dtw-soft); }

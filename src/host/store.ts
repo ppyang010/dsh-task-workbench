@@ -1,5 +1,7 @@
 import { DOMAIN_NAME, commandSchema, initialState, stateSchema, type BoardState, type Command, type ModelSelection, type WatchEntry } from '../shared/model.ts'
 
+import { splitTitle } from '../shared/session-number.ts'
+
 export class WorkbenchError extends Error {
   constructor(public code: string, message: string) { super(message) }
 }
@@ -116,6 +118,10 @@ export class WatchStore {
       const history = draft.titleHistory ?? []
       const current = history.find(item => item.sessionId === record.sessionId)
       if (remove && (current?.applied !== record.applied || current.previous !== record.previous)) return
+      // 之后手动修改或撤销分类标题时，保留已公开的固定号。
+      if (current && splitTitle(current.applied).type && !draft.revealedNumberIds?.includes(record.sessionId)) {
+        draft.revealedNumberIds = [...(draft.revealedNumberIds ?? []), record.sessionId]
+      }
       draft.titleHistory = history.filter(item => item.sessionId !== record.sessionId)
       if (!remove) draft.titleHistory = [...draft.titleHistory.slice(-19999), record]
       return

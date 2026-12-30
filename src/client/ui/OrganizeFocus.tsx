@@ -93,14 +93,14 @@ export function OrganizeFocus({ rows, now, revision, disabled, busy, error, comm
       {!review && !list.length && <div className="dtw-empty">当前范围没有待整理的会话</div>}
       {(review?.rows ?? list).map(row => {
         const id = row.entry.sessionId
-        return <label className="dtw-session-option" key={id}>
+        return <div className="dtw-session-option" key={id}><label className="dtw-option-select">
           {!review && <input type="checkbox" aria-label={`选择：${row.title}`} checked={ids.has(id)} disabled={busy || (!ids.has(id) && ids.size >= 500)} onChange={() => {
             const next = new Set(ids); if (next.has(id)) next.delete(id); else next.add(id); setIds(next)
           }} />}
           <span className="dtw-option-main"><span className="dtw-option-title">{row.title}</span>
             <span className="dtw-option-meta">{row.workspaceTitle} · {COLUMNS.find(c => c.id === row.entry.columnId)?.title} · {formatUpdatedAt(activityTime(row))}</span>
           </span><span className="dtw-option-meta">{Math.max(0, Math.floor((now - activityTime(row)) / 86_400_000))} 天未活跃</span>
-        </label>
+        </label></div>
       })}
     </div>
     <footer className="dtw-dialog-footer dtw-review-footer">

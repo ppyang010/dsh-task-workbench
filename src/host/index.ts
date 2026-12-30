@@ -22,13 +22,16 @@ import { outlineRequest, turnRequest } from '../shared/outline.ts'
 import { anchorSeq, batchText, outlineText, turnText } from './outline.ts'
 import { openTurnMarks } from './turn-marks.ts'
 import { isSidechat } from '../shared/sidechat.ts'
+import { openNumbers } from './session-number.ts'
 
 export const name = 'ppyang010-task-workbench'
 export const inject = ['storageDomain', 'sessionQuery', 'workspaceRegistry']
 
 /** 关注数据通过宿主认证 RPC 通道访问，不注册额外 HTTP 路由。 */
 class WorkbenchRemote extends TypertRemoteService {
-  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions; recent: ReturnType<typeof openRecent>; marks: ReturnType<typeof openTurnMarks> }) { super(ctx, RPC_NAMESPACE) }
+  constructor(ctx: any, private workbench: { ready: Promise<WorkbenchService>; titles: TitleSuggestions; recent: ReturnType<typeof openRecent>; marks: ReturnType<typeof openTurnMarks>; numbers: ReturnType<typeof openNumbers> }) { super(ctx, RPC_NAMESPACE) }
+  @Remote('sessionNumbers')
+  async sessionNumbers(request: unknown) { return this.respond(async () => (await this.workbench.numbers).ledger.read(request)) }
   @Remote({ name: 'turnAction', resources: { session: value => turnRequest.parse(value).sessionId } })
   async turnAction(request: unknown) { return this.respond(async () => {
     const action = turnRequest.parse(request)
@@ -154,7 +157,9 @@ export function apply(ctx: any): void {
   void recent.catch(() => ctx.logger?.warn('最近会话存储暂不可用'))
   const marks = openTurnMarks(ctx.get('storageDomain'))
   void marks.catch(() => ctx.logger?.warn('大纲标记存储暂不可用'))
-  ctx.plugin(WorkbenchRemote, { ready, titles, recent, marks })
+  const numbers = openNumbers(ctx)
+  void numbers.catch(() => ctx.logger?.warn('会话编号初始化失败，保留原有编号数据'))
+  ctx.plugin(WorkbenchRemote, { ready, titles, recent, marks, numbers })
   const openedIdeas = openConfiguredIdeasStore(ctx.get('storageDomain'))
   const ideasReady = openedIdeas.then(({ store }) => store)
   void ideasReady.catch(() => { ctx.logger?.warn('独立随记库初始化失败，未重置已有数据') })
@@ -167,6 +172,9 @@ export function apply(ctx: any): void {
   void groupOrderReady.catch(() => { ctx.logger?.warn('分组顺序存储初始化失败，原有关注数据未改变') })
   ctx.plugin(GroupOrderRemote, groupOrderReady)
   ctx.on('session/event', (session: any, event: any) => {
+    if (event.type === 'user/message' && event.data?.source?.kind === 'user') {
+      void numbers.then(({ledger}) => ledger.visit(session.header)).catch(() => ctx.logger?.warn('会话编号未保存，稍后重新同步'))
+    }
     // 只观察新一轮开始，不监听历史回放，也不改变会话本身。
     if (event.type !== 'turn/start') return
     void ready.then(service => service.onSessionEvent(session, event)).catch(() => { ctx.logger?.warn('自动纳入暂未保存，请检查关注存储') })
@@ -179,6 +187,7 @@ export function apply(ctx: any): void {
   ctx.effect(() => async () => {
     stopped = true
     await stopWatching?.()
+    try { await (await numbers).close() } catch { /* 独立编号存储不可用不影响原有数据。 */ }
     try { await (await modelRecords).close() } catch { /* 初始化失败已记录。 */ }
     try { await (await marks).close() } catch { /* 继续释放其余存储 */ }
     try { await (await recent).close() } catch { /* 独立存储不可用时继续释放其余服务。 */ }

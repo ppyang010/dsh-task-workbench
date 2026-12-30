@@ -1,7 +1,10 @@
+import { TitleType } from './TitleType.tsx'
+import { numberedTitle } from '../../shared/session-number.ts'
 import { useEffect, useRef, useState } from 'react'
 import { defaultTitleOptions, type BoardControllerFace, type ClientState, type Command, type ModelSelection, type TitleOptions } from '../../shared/model.ts'
 import { shortTitle } from '../../shared/title.ts'
 import { Dialog } from './Dialog.tsx'
+import { splitTitle } from '../../shared/session-number.ts'
 
 export type Trigger = 'focus' | 'completed'
 export function TitleSettings({ value = defaultTitleOptions, disabled, command }: { value?: TitleOptions; disabled: boolean; command(c: Command): Promise<boolean> }) {
@@ -73,11 +76,12 @@ export function TitleBatch({ controller, ids, trigger, hidden, recentId, onClose
           update(row.id, { status: reason || '标题已变，未覆盖', checked: false }); continue
         }
         try {
-          let title = row.draft.trim()
+          const session = state.sessions.find(s => s.id === row.id)
+          let title = numberedTitle(row.draft.trim(), session?.number ?? (splitTitle(row.draft).type ? session?.reservedNumber : undefined))
           if (mode === 'generate') {
             const result = await controller.suggestTitle!(row.id, route, job.signal)
             if (job.signal.aborted) break
-            title = result.title
+            title = numberedTitle(result.title, session?.reservedNumber)
             update(row.id, { draft: title, status: title === expected ? '标题未变' : result.partial ? '基于节选' : '待确认', checked: title !== expected })
             if (!direct || title === expected) continue
           }
@@ -117,6 +121,7 @@ export function TitleBatch({ controller, ids, trigger, hidden, recentId, onClose
       {rows.map(row => <section key={row.id}>
         <label><input type="checkbox" checked={row.checked} disabled={busy || !ready(row)} onChange={e => update(row.id, { checked: e.target.checked })} />{row.workspace} · {row.original || '未命名会话'}{hidden.includes(row.id) && '（当前隐藏）'}</label>
         <div>{!row.blocked && <input type="text" aria-label={`建议名称：${row.original}`} maxLength={80} placeholder="等待生成或手动填写" disabled={busy || !ready(row)} value={row.draft} onChange={e => update(row.id, { draft: e.target.value, checked: true, status: '已编辑' })} />}
+        {row.draft && ready(row) && <TitleType title={row.draft} disabled={busy} change={draft => update(row.id, {draft, checked:true, status:'已编辑'})} />}
         {ready(row) && <button type="button" className="dtw-button" disabled={busy || !model} onClick={() => void run([row], 'generate', model!)}>{row.draft ? '重新生成' : '生成'}</button>}
         {row.saved && <button type="button" className="dtw-button" disabled={busy} onClick={() => void run([row], 'undo', model!)}>撤销</button>}</div>
         {row.status && <small>{row.status}</small>}

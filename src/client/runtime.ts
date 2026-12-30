@@ -4,6 +4,7 @@ import { isSidechat } from '../shared/sidechat.ts'
 
 export interface Source<T> { getSnapshot(): T; subscribe(listener: () => void): () => void }
 export interface SessionRow {
+  blank?: boolean
   id: string; displayTitle?: string; title?: string; running?: boolean; updatedAt?: number
   origin?: string; parentId?: string; formatStatus?: string
 }
@@ -22,6 +23,7 @@ export interface RuntimeFace {
   refresh(): Promise<void>
   open(sessionId: string): Promise<void>
   rename(sessionId: string, title: string): Promise<void>
+  prefixTitle?(sessionId: string, original: string, title: string): Promise<void>
   unarchive?(sessionId: string): Promise<void>
   archive?(sessionId: string): Promise<void>
 }
@@ -60,6 +62,7 @@ export function deriveSessions(list: SessionList, workspaces: WorkspaceList, sta
       workspaceId: ws?.workspaceId ?? '',
       workspaceTitle: ws?.title || ws?.path?.split(/[\\/]/).filter(Boolean).at(-1) || '未分组',
       updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt! : 0,
+      ...(row.blank !== undefined ? { blank: row.blank } : {}),
       status, archived: archivedIds.has(row.id), missing: false, subagent,
       ...(sidechat ? { sidechat: true } : {}),
       openable: ready && connected && !subagent && !archivedIds.has(row.id) && (row.formatStatus === undefined || row.formatStatus === 'current'),
@@ -123,6 +126,17 @@ export function createRuntime(ctx: RuntimeContext): RuntimeFace {
         if (reason?.rpcError?.code === 'workspace/session-active') throw new Error('会话仍有运行中的任务或活动，未归档；请结束后重试')
         throw new Error(reason?.message || '原生归档失败，请刷新后确认状态')
       } finally { releasePanel() }
+    },
+    prefixTitle: async (id, original, title) => {
+      const matches = () => {
+        const row = sessions.list.getSnapshot().byId[id]
+        return row?.title === original && !row.blank && row.origin !== 'side' && row.origin !== 'subagent' && !workspaces.list.getSnapshot().archivedSessionIds.includes(id)
+      }
+      if (!matches()) return
+      await ctx.get('sessions').using(id, { source: 'workspaceOperation' }, async ({binding}: {binding: {sessionId: string; session: {rename(text:string): Promise<{ok:boolean}>}}}) => {
+        if (binding.sessionId !== id || !matches()) return
+        if (!(await binding.session.rename(title)).ok) throw new Error('编号未能写入原生标题')
+      })
     },
     rename: async (id, title) => {
       // 沿用宿主侧边栏重命名调用链，由 using 负责引用的取得与释放。

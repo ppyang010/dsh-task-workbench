@@ -1,3 +1,5 @@
+import { TypeFilter } from './TitleType.tsx'
+import { numberedTitle, splitTitle } from '../../shared/session-number.ts'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { BoardActionsMenu } from './BoardActionsMenu.tsx'
 import { policyLabels, useFocusGroups, useFocusPolicies } from './useFocusGroups.ts'
@@ -77,14 +79,16 @@ export function AddDialog({ sessions, watchedIds, initialColumn, busy: externalB
   const options = useMemo(() => uniqueSessions(sessions), [sessions])
   const workspaces = useMemo(() => workspaceOptions(options), [options])
   const [archiveFilter, setArchiveFilter] = useState<'全部' | '未归档' | '已归档'>('全部')
-  const filtered = useMemo(() => options.filter(session => matchesSession(session, query, workspace, archiveFilter)), [options, query, workspace, archiveFilter])
+  const [type, setType] = useState('')
+  const filtered = useMemo(() => options.filter(session => matchesSession(session, query, workspace, archiveFilter) && (!type || (splitTitle(session.title).type ?? '未分类') === type)), [options, query, workspace, archiveFilter, type])
   const availableSelected = useMemo(() => options.filter(session => selected.has(session.id) && !getAddDisabledReason(session, watchedIds)).map(session => session.id), [options, selected, watchedIds])
   const staleSelection = selected.size - availableSelected.length
   const toggle = (sessionId: string) => setSelected(previous => { const next = new Set(previous); if (next.has(sessionId)) next.delete(sessionId); else if (next.size < MAX_SELECTION) next.add(sessionId); return next })
 
   return <Dialog title="会话管理" description="跨工作区搜索、进入、关注、归档和恢复会话。" busy={busy} onClose={onClose} className="dtw-dialog-add">
-    <div className="dtw-dialog-tools"><div className="dtw-search"><Icon name="search" /><label className="dtw-sr-only" htmlFor={searchId}>搜索会话</label><input id={searchId} data-dtw-initial-focus type="search" value={query} onChange={event => { setConfirmId(undefined); setQuery(event.target.value); setVisibleCount(PAGE_SIZE) }} placeholder="搜索标题、工作区、运行状态或会话 ID…" /></div><label className="dtw-sr-only" htmlFor={workspaceId}>按工作区筛选会话</label><select id={workspaceId} value={workspace} onChange={event => { setConfirmId(undefined); setWorkspace(event.target.value); setVisibleCount(PAGE_SIZE) }}><option value="">全部工作区</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></div>
+    <div className="dtw-dialog-tools"><div className="dtw-search"><Icon name="search" /><label className="dtw-sr-only" htmlFor={searchId}>搜索会话</label><input id={searchId} data-dtw-initial-focus type="search" value={query} onChange={event => { setConfirmId(undefined); setQuery(event.target.value); setVisibleCount(PAGE_SIZE) }} placeholder="搜索编号、标题、工作区或会话 ID…" /></div><label className="dtw-sr-only" htmlFor={workspaceId}>按工作区筛选会话</label><select id={workspaceId} value={workspace} onChange={event => { setConfirmId(undefined); setWorkspace(event.target.value); setVisibleCount(PAGE_SIZE) }}><option value="">全部工作区</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></div>
     <div className="dtw-archive-filter" role="group" aria-label="按归档状态筛选">
+      <TypeFilter value={type} change={value => { setConfirmId(undefined); setVisibleCount(PAGE_SIZE); setType(value) }} />
       {(['全部', '未归档', '已归档'] as const).map(value => <button type="button" key={value} aria-pressed={archiveFilter === value}
         onClick={() => { setArchiveFilter(value); setVisibleCount(PAGE_SIZE); setConfirmId(undefined) }}>{value}</button>)}
     </div>
@@ -147,11 +151,16 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const [query, setQuery] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [status, setStatus] = useState('')
+  const [category, setCategory] = useState('')
   const [modal, setModal] = useState<Modal | { type: 'titles'; ids: string[]; trigger?: Trigger; hidden: string[]; recentId?: string } | { type: 'undo-title'; record: TitleRecord } | null>(null)
   const history = useMemo(() => new Map(state.board.titleHistory?.map(item => [item.sessionId, item])), [state.board.titleHistory])
   const undoTitle = (id: string) => {
     const record = history.get(id)
-    if (record) { controller.clearError(); setLocalError(undefined); setModal({ type: 'undo-title', record }) }
+    if (record) {
+      const number = state.sessions.find(s => s.id === id)?.number
+      controller.clearError(); setLocalError(undefined)
+      setModal({ type: 'undo-title', record: { ...record, applied: numberedTitle(record.applied, number), previous: numberedTitle(record.previous, number) } })
+    }
   }
   const [summaries, setSummaries] = useState(initialSummaryState)
   const [summaryError, setSummaryError] = useState<string>()
@@ -262,7 +271,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
   const workspaces = useMemo(() => workspaceOptions(state.sessions), [state.sessions])
   const watchedIds = useMemo(() => new Set(state.board.entries.map(entry => entry.sessionId)), [state.board.entries])
   const grouped = useMemo(() => Object.fromEntries(COLUMNS.map(column => [column.id, rows.filter(row => row.displayColumnId === column.id)])) as Record<ColumnId, BoardRow[]>, [rows])
-  const visible = useMemo(() => homeRows.filter(row => matchesRow(row, query, workspace, status)), [homeRows, query, workspace, status])
+  const visible = useMemo(() => homeRows.filter(row => matchesRow(row, query, workspace, status) && (!category || (splitTitle(row.title).type ?? '未分类') === category)), [homeRows, query, workspace, status, category])
   const visibleIds = useMemo(() => new Set(visible.map(row => row.entry.sessionId)), [visible])
   const busy = state.loading || state.saving || pending || groupState.saving
   const disabled = busy || !state.connected
@@ -273,7 +282,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     return () => clearTimeout(timer)
   }, [notice, undo, toastHovered, toastFocused, busy, modal, dismissToast])
   const error = localError || state.error || groupState.error
-  const filtered = !!query.trim() || !!workspace || !!status
+  const filtered = !!query.trim() || !!workspace || !!status || !!category
   const selectedIds = [...selected].filter(id => watchedIds.has(id))
   const selectableIds = visible.map(row => row.entry.sessionId)
   const [locating, setLocating] = useState<typeof locateRequest>()
@@ -294,12 +303,13 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     if (!matchesRow(row, query)) setQuery('')
     if (workspace && workspace !== row.session?.workspaceId) setWorkspace('')
     if (status && status !== row.status) setStatus('')
+    if (category && (splitTitle(row.title).type ?? '未分类') !== category) setCategory('')
     setCollapsedColumns(previous => previous.has(row.displayColumnId) ? new Set([...previous].filter(id => id !== row.displayColumnId)) : previous)
     const key = JSON.stringify([row.displayColumnId, activityPane(row), workspaceKey(row)])
     setRevealed(previous => previous.has(row.entry.sessionId) ? previous : new Set(previous).add(row.entry.sessionId))
     setCollapsedGroups(previous => previous.has(key) ? new Set([...previous].filter(id => id !== key)) : previous)
     setLocating(locateRequest)
-  }, [locateRequest, busy, modal, workspaceDialog, state.connected, state.runtimeReady, state.error, rows, query, workspace, status, onLocated])
+  }, [locateRequest, busy, modal, workspaceDialog, state.connected, state.runtimeReady, state.error, rows, query, workspace, status, category, onLocated])
   useEffect(() => {
     if (!locating || locating !== locateRequest) return
     const frame = requestAnimationFrame(() => {
@@ -314,7 +324,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
     })
     return () => cancelAnimationFrame(frame)
   }, [locating, locateRequest, onLocated])
-  useEffect(() => { setSelected(new Set()) }, [query, workspace, status])
+  useEffect(() => { setSelected(new Set()) }, [query, workspace, status, category])
   const toggleSelected = (id: string) => setSelected(previous => {
     const next = new Set([...previous].filter(value => watchedIds.has(value)))
     if (next.has(id)) next.delete(id)
@@ -591,8 +601,9 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
           </div>
         </div>
         <div className="dtw-toolbar">
-          <div className="dtw-search"><Icon name="search" /><label className="dtw-sr-only" htmlFor={searchId}>搜索已关注会话、工作区、备注或运行状态</label><input id={searchId} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索会话、工作区、备注或运行状态…" /></div>
+          <div className="dtw-search"><Icon name="search" /><label className="dtw-sr-only" htmlFor={searchId}>搜索已关注会话、工作区、备注或运行状态</label><input id={searchId} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索编号、标题、备注或工作区…" /></div>
           <select value={workspace} onChange={event => setWorkspace(event.target.value)} aria-label="按工作区筛选已关注会话"><option value="">全部工作区</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select>
+          <TypeFilter value={category} change={setCategory} />
           <select value={status} onChange={event => setStatus(event.target.value)} aria-label="按运行状态筛选已关注会话"><option value="">全部运行状态</option>{Object.entries(STATUS_LABELS).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select>
           <select className="dtw-layout-mode" aria-label="工作台布局" value={mode} onChange={event => choose(event.target.value as typeof mode)} title="自动根据待处理和运行数量切换，也可固定布局">
             <option value="auto">自动布局</option><option value="compact">固定双栏</option><option value="columns">固定三栏</option>
@@ -615,7 +626,7 @@ export function MyFocusBoard({ controller, groupOrder, onNewSession, locateReque
       {!state.connected && <div className="dtw-banner dtw-banner-warning" role="status"><Icon name="warning" /><p>与 DSH 的连接已断开。现有关注仍保留，重新连接后可继续整理。</p><button type="button" className="dtw-text-button" disabled={busy} onClick={() => { void refresh() }}>重新连接</button></div>}
       {state.connected && !state.runtimeReady && <div className="dtw-banner" role="status"><Icon name="refresh" /><p>会话目录正在同步，已有关注记录会继续保留。</p></div>}
       {error && <div className="dtw-banner dtw-banner-error" role="alert"><Icon name="warning" /><p>{error}</p><button type="button" className="dtw-icon-button" aria-label="关闭错误提示" onClick={() => { setLocalError(undefined); controller.clearError(); groupOrder?.clearError() }}><Icon name="close" /></button></div>}
-      {(filtered || busy) && <div className="dtw-results" role="status"><span>{filtered ? `显示 ${visible.length} / ${homeRows.length} 条关注` : '正在同步保存…'}</span>{filtered && <button type="button" className="dtw-text-button" onClick={() => { setQuery(''); setWorkspace(''); setStatus('') }}>清除筛选</button>}</div>}
+      {(filtered || busy) && <div className="dtw-results" role="status"><span>{filtered ? `显示 ${visible.length} / ${homeRows.length} 条关注` : '正在同步保存…'}</span>{filtered && <button type="button" className="dtw-text-button" onClick={() => { setQuery(''); setWorkspace(''); setStatus(''); setCategory('') }}>清除筛选</button>}</div>}
       {controller.collapseRecent && controller.controlRecent && <RecentSessions control={controller.controlRecent} state={state} watched={watchedIds} disabled={selectionDisabled || selecting || !state.runtimeReady}
         cardProgress={cardProgress}
         onUnfollow={unfollow} onNotice={message => { setNotice(message); setUndo(null) }}

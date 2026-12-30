@@ -1,5 +1,6 @@
 import { STATUS_LABELS, type ClientState, type ColumnId, type RuntimeStatus, type SessionView, type WatchEntry } from '../../shared/model.js'
 import type { GroupDragSnapshot, GroupOrderState } from '../../shared/group-order.ts'
+import { matchesNumber } from '../../shared/session-number.ts'
 
 export interface BoardRow {
   entry: WatchEntry
@@ -157,14 +158,14 @@ export function matchesRow(row: BoardRow, query: string, workspaceId = '', statu
   if (workspaceId && row.session?.workspaceId !== workspaceId) return false
   if (status && row.status !== status) return false
   const text = [row.entry.sessionId, row.title, row.workspaceTitle, row.entry.note, row.status, STATUS_LABELS[row.status], row.session?.waitingLabel ?? '', row.unavailableReason].join(' ').toLocaleLowerCase('zh-CN')
-  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => text.includes(term))
+  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => matchesNumber(row.session?.number, term) || text.includes(term))
 }
 
 export function matchesSession(session: SessionView, query: string, workspaceId = '', archiveFilter: '全部' | '未归档' | '已归档' = '全部'): boolean {
   if (archiveFilter !== '全部' && session.archived !== (archiveFilter === '已归档')) return false
   if (workspaceId && session.workspaceId !== workspaceId) return false
   const text = [session.id, session.title, session.workspaceTitle, session.status, STATUS_LABELS[session.status], session.waitingLabel ?? ''].join(' ').toLocaleLowerCase('zh-CN')
-  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => term === '已归档' ? session.archived : text.includes(term))
+  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => term === '已归档' ? session.archived : matchesNumber(session.number, term) || text.includes(term))
 }
 
 export function uniqueSessions(sessions: SessionView[]): SessionView[] {

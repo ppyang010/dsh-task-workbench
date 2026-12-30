@@ -16,7 +16,7 @@ test('未配置模型时提示，错误会话的取消请求不影响目标请�
   const pending = titles.suggest(request)
   titles.cancel({ ...key, sessionId: 'other' })
   await assert.rejects(titles.suggest(request), /重复/)
-  assert.equal((await pending).title, '工作台智能命名')
+  assert.equal((await pending).title, '[其他] 工作台智能命名')
 })
 test('会话指令仅作为资料，先过滤再裁剪，生成期间模型变化丢弃结果', async () => {
   let route = expectedModel
@@ -49,7 +49,7 @@ test('默认模型仅收到首尾可见问答，排除继承内容、工具和�
     readSession: async () => ({ inheritedEventCount: 1, events: [user('继承'), user('最初目标'), user('a'.repeat(9000)), { ...user('工具输出'), type: 'tool/result' }, user('最后进展\n密码：测试凭据')] }),
     stream: args => { input = JSON.stringify(args.messages); return services.stream!(args) },
   }))
-  assert.deepEqual(await titles.suggest(request), { ...key, model: expectedModel, partial: true, title: '工作台智能命名' })
+  assert.deepEqual(await titles.suggest(request), { ...key, model: expectedModel, partial: true, title: '[其他] 工作台智能命名' })
   assert.match(input, /最初目标/); assert.match(input, /最后进展/); assert.doesNotMatch(input, /继承|工具输出|测试凭据/)
 })
 test('默认模型变动和空会话均不发起推理', async () => {
@@ -59,12 +59,21 @@ test('默认模型变动和空会话均不发起推理', async () => {
   await assert.rejects(new TitleSuggestions(() => ({ ...stub, readSession: async () => ({ events: [] }) })).suggest(request), /没有可用/)
   assert.equal(calls, 0)
 })
+test('一次智能命名同时返回分类与主题，保留 MR 编号并忽略模型自拟的会话号', async () => {
+  let calls = 0
+  const titles = new TitleSuggestions(() => ({ ...services, stream: async function* (args) {
+    calls++; assert.match(args.system, /评审/)
+    yield {type:'text-delta',index:0,text:'D9999 【评审】订单接口 MR #184'}
+    yield {type:'finish',reason:{kind:'stop'}}
+  }}))
+  assert.equal((await titles.suggest(request)).title,'[评审] 订单接口 MR #184'); assert.equal(calls,1)
+})
 test('停止生成后忽略迟到结果，允许重新提交', async () => {
   const titles = new TitleSuggestions(() => services)
   const pending = titles.suggest(request)
   titles.cancel(key)
   await assert.rejects(pending, /停止/)
-  assert.equal((await titles.suggest(request)).title, '工作台智能命名')
+  assert.equal((await titles.suggest(request)).title, '[其他] 工作台智能命名')
 })
 test('拒绝空标题、多行、超长和未完成输出', async () => {
   for (const text of ['', '标题\n说明', '字'.repeat(81), '中断']) {

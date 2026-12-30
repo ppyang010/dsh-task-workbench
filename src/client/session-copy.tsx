@@ -1,3 +1,4 @@
+import { numberedTitle } from '../shared/session-number.ts'
 interface SessionTarget { sessionId: string; displayTitle?: string }
 interface CopyAction { id: string; label: string; icon: { key: string }; run(): Promise<void> }
 export interface CopyMenus {
@@ -5,8 +6,8 @@ export interface CopyMenus {
   notify(text: string, success?: boolean): void
 }
 
-export function sessionCopyText(sessionId: string, title: string | undefined): string {
-  const name = title?.trim().replace(/[\r\n]+/g, ' ')
+export function sessionCopyText(sessionId: string, title: string | undefined, number?: number): string {
+  const name = numberedTitle(title, number).trim().replace(/[\r\n]+/g, ' ')
   return name ? `${name}\n${sessionId}` : sessionId
 }
 
@@ -26,13 +27,13 @@ export async function writeSessionClipboard(text: string): Promise<boolean> {
 }
 
 /** 独立注册菜单动作，不覆盖原生复制、不监听 DOM、不读取旧开关。 */
-export function registerSessionCopy(menus: CopyMenus, write: (text: string) => Promise<boolean> = writeSessionClipboard): () => void {
+export function registerSessionCopy(menus: CopyMenus, write: (text: string) => Promise<boolean> = writeSessionClipboard, numberOf?: (id: string) => number | undefined, titleOf?: (id: string) => string | undefined): () => void {
   let live = true
   const unregister = menus.register({
     id: 'ppyang-task-workbench.copy-name', target: 'session', order: 451,
     resolve: target => {
       // 捕获此次右键目标，不使用当前打开会话或之后的菜单目标。
-      const text = sessionCopyText(target.sessionId, target.displayTitle)
+      const text = sessionCopyText(target.sessionId, titleOf?.(target.sessionId) || target.displayTitle, numberOf?.(target.sessionId))
       return [{
         id: 'copy-name-and-id', label: '复制名称和 ID', icon: { key: 'workspace.copy' },
         run: async () => {

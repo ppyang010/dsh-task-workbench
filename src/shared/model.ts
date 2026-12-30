@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const VERSION = '0.45.1'
+export const VERSION = '0.46.4'
 export const PANEL_ID = 'ppyang010-task-workbench'
 export const RPC_NAMESPACE = 'ppyangTaskWorkbench'
 export const DOMAIN_NAME = 'ppyang010_task_workbench'
@@ -71,6 +71,7 @@ export const stateSchema = z.object({
   workspaceModels: z.array(z.object({ workspaceId: workspaceKey, selection: modelSelectionSchema }).strict()).max(20000).optional(),
   titleOptions: titleOptionsSchema.optional(),
   titleHistory: z.array(titleRecord).max(20000).optional(),
+  revealedNumberIds: z.array(sessionIdSchema).optional(),
   schemaVersion: z.literal(1),
   revision: z.number().int().nonnegative(),
   settings: z.object({ autoCollect: z.boolean(), autoCollectSidechat: z.boolean().default(false), lockDefaultModel: z.boolean().default(false), defaultModelSelection: modelSelectionSchema.default(LOCKED_DEFAULT_MODEL), copySessionName: z.boolean().default(false), chatBackground: chatBackgroundSchema.default({ enabled: false, color: DEFAULT_CHAT_BACKGROUND }), mirrorActivity: z.boolean().default(true), autoCompleteSummary: z.boolean().default(false), chatAvatars: chatAvatarsSchema.optional(), chatMarkers: chatMarkersSchema.optional() }).strict(),
@@ -132,6 +133,9 @@ export const commandSchema = z.discriminatedUnion('type', [
 export type Command = z.infer<typeof commandSchema>
 export type RuntimeStatus = 'running' | 'waiting' | 'unread' | 'idle' | 'unknown'
 export interface SessionView {
+  number?: number
+  reservedNumber?: number
+  blank?: boolean
   id: string
   title: string
   workspaceId: string

@@ -1,3 +1,5 @@
+import type { NumberDirectory } from './numbers.ts'
+import { numberedTitle, withoutNumber, splitTitle } from '../shared/session-number.ts'
 import { RPC_NAMESPACE, initialState, stateSchema, sessionIdSchema, modelCatalogSchema, type ModelCatalog, type ArchiveBatchResult, type BoardState, type BoardControllerFace, type ClientState, type Command, type SessionView } from '../shared/model.ts'
 import type { RuntimeFace } from './runtime.ts'
 import { modelSelectionSchema, type ModelSelection } from '../shared/model.ts'
@@ -17,6 +19,29 @@ export class BoardController implements BoardControllerFace {
   private state: ClientState = { board: initialState(), sessions: [], loading: true, saving: false, connected: false, runtimeReady: false }
   private listeners = new Set<() => void>()
   private stopped = false
+  private prefixTimers = new Map<string, { original: string; timer: ReturnType<typeof setTimeout> }>()
+  private writing = new Set<string>()
+  private prefix(session: SessionView, title: string) {
+    const id = session.id
+    const previous = this.prefixTimers.get(id)
+    if (session.title === title && !previous) return
+    const classified = this.state.board.titleHistory?.some(r => r.sessionId === id && numberedTitle(r.applied, session.number) === title)
+    const eligible = this.runtime.prefixTitle && session.openable && !session.blank && !session.sidechat && !session.subagent && !session.archived &&
+      session.title !== title && !!withoutNumber(session.title) && (classified || session.status === 'idle' || session.status === 'unread')
+    if (previous && (!eligible || previous.original !== session.title)) {
+      clearTimeout(previous.timer); this.prefixTimers.delete(id)
+    }
+    if (!eligible || this.prefixTimers.has(id) || this.writing.has(id)) return
+    const timer = setTimeout(async () => {
+      this.prefixTimers.delete(id)
+      if (this.stopped || !this.state.connected || this.state.saving || this.numbers?.get(id) !== session.number) return
+      this.writing.add(id)
+      try { await this.runtime.prefixTitle?.(id, session.title, title) }
+      catch { this.patch({error:'会话编号未写入原生标题，工作台仍保留原编号。'}) }
+      finally { this.writing.delete(id) }
+    }, classified ? 100 : 10000)
+    this.prefixTimers.set(id, {original:session.title, timer})
+  }
   private unbind?: () => void
   private poll?: ReturnType<typeof setInterval>
   private active = 0
@@ -41,7 +66,7 @@ export class BoardController implements BoardControllerFace {
   }
   collapseRecent = (collapsed: boolean) => this.syncRecent({ type: 'collapse', collapsed })
   controlRecent = (request: RecentControl) => this.syncRecent(request)
-  constructor(private rpc: RemoteFace, private runtime: RuntimeFace, readonly modelWorkspaces?: BoardControllerFace['modelWorkspaces']) {}
+  constructor(private rpc: RemoteFace, private runtime: RuntimeFace, readonly modelWorkspaces?: BoardControllerFace['modelWorkspaces'], private numbers?: NumberDirectory) {}
   getSnapshot = (): ClientState => this.state
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   private patch(patch: Partial<ClientState>): void {
@@ -51,11 +76,18 @@ export class BoardController implements BoardControllerFace {
   }
   private syncRuntime = (): void => {
     const next = this.runtime.snapshot()
+    if (next.ready && next.connected) this.numbers?.update(next.sessions)
     // 仅从连续的已连接状态估计观测时长，切换连接或退出运行态后重新计时。
     const previous = new Map(this.state.sessions.filter(session => session.observedSince).map(session => [session.id, session.observedSince]))
     const now = Date.now()
-    const sessions = next.sessions.map(session => next.ready && next.connected && session.status === 'running'
-      ? { ...session, observedSince: previous.get(session.id) ?? now } : session)
+    const sessions = next.sessions.map(session => {
+      const number = this.numbers?.get(session.id)
+      const reservedNumber = this.numbers?.preview(session.id)
+      const title = numberedTitle(session.title, number)
+      if (number && next.ready && next.connected) this.prefix({...session, number}, title)
+      const running = next.ready && next.connected && session.status === 'running'
+      return reservedNumber || running ? { ...session, title, reservedNumber, ...(number ? {number} : {}), ...(running ? {observedSince: previous.get(session.id) ?? now} : {}) } : session
+    })
     const byId = new Map(sessions.map(session => [session.id, session]))
     const missing: SessionView[] = this.state.board.entries.filter(entry => !byId.has(entry.sessionId)).map(entry => ({
       id: entry.sessionId, title: next.ready ? '原会话已不可用' : '会话资料待同步', workspaceId: '', workspaceTitle: '待同步',
@@ -78,7 +110,9 @@ export class BoardController implements BoardControllerFace {
     if (reconnected) void this.refresh()
   }
   start(): () => void {
-    this.unbind = this.runtime.subscribe(this.syncRuntime)
+    const release = this.runtime.subscribe(this.syncRuntime)
+    const stopNumbers = this.numbers?.subscribe(this.syncRuntime)
+    this.unbind = () => { release(); stopNumbers?.() }
     this.syncRuntime()
     void this.refresh()
     // 运行状态直接订阅宿主。这里只拉轻量关注关系，用于其他窗口与自动纳入同步。
@@ -109,6 +143,7 @@ export class BoardController implements BoardControllerFace {
   private accept(board: BoardState): void {
     if (board.revision < this.state.board.revision) return
     this.patch({ board, loading: false, error: undefined })
+    this.numbers?.syncHistory(board.titleHistory ?? [], board.revealedNumberIds)
     this.syncRuntime()
   }
   async refresh(): Promise<void> {
@@ -188,17 +223,19 @@ export class BoardController implements BoardControllerFace {
   async renameSession(id: string, title: string, expectedTitle?: string, options?: { undo?: boolean; trigger?: 'focus' | 'completed'; signal?: AbortSignal }): Promise<boolean> {
     if (this.stopped || this.state.saving || this.state.loading) return false
     if (expectedTitle !== undefined) this.syncRuntime()
-    const name = title.trim()
+    const number = this.numbers?.get(id) ?? (expectedTitle !== undefined && splitTitle(title).type ? this.numbers?.preview(id) : undefined)
+    const name = numberedTitle(title, number).trim()
     const target = this.state.sessions.find(session => session.id === id)
-    if (!name) { this.patch({ error: '会话名不能为空' }); return false }
+    if (!withoutNumber(name)) { this.patch({ error: '会话名不能为空' }); return false }
+    if (expectedTitle !== undefined && !options?.undo && name.length > 80) { this.patch({error:'含编号的标题请控制在 80 字符以内'}); return false }
     if (!this.state.connected || !this.state.runtimeReady || !target?.openable || target.missing || target.archived || target.subagent) {
       this.patch({ error: '当前会话不可修改名称，请确认连接正常且会话未归档' }); return false
     }
     if (target.sidechat) { this.patch({ error: '请在原侧聊界面管理会话名称' }); return false }
-    if (expectedTitle !== undefined && target.title !== expectedTitle) {
+    if (expectedTitle !== undefined && target.title !== numberedTitle(expectedTitle, target.number)) {
       this.patch({ error: '会话名已变化，未覆盖新名称。请重新打开智能命名。' }); return false
     }
-    if (name === target.title) { this.clearError(); return true }
+    if (name === target.title && this.runtime.snapshot().sessions.find(s => s.id === id)?.title === name) { this.clearError(); return true }
     this.patch({ saving: true, error: undefined })
     try {
       if (options?.trigger) {
@@ -213,7 +250,7 @@ export class BoardController implements BoardControllerFace {
       await this.runtime.rename(id, name)
       // 原生接口在确认后更新宿主标题投影，看板直接同步同一份目录。
       this.syncRuntime()
-      if (expectedTitle !== undefined && this.state.sessions.find(session => session.id === id)?.title !== name) {
+      if (expectedTitle !== undefined && this.runtime.snapshot().sessions.find(session => session.id === id)?.title !== name) {
         this.patch({ error: '已提交改名，但当前标题与预期不一致，请核对原会话。' })
         return false
       }
@@ -279,6 +316,7 @@ export class BoardController implements BoardControllerFace {
   clearError(): void { this.patch({ error: undefined }) }
   dispose(): void {
     this.stopped = true
+    this.prefixTimers.forEach(({timer}) => clearTimeout(timer)); this.prefixTimers.clear()
     this.unbind?.()
     clearInterval(this.poll)
     for (const abort of this.pending) abort.abort()

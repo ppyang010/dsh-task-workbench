@@ -1,3 +1,5 @@
+import { TypeFilter } from './TitleType.tsx'
+import { splitTitle } from '../../shared/session-number.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { STATUS_LABELS, type ArchiveBatchResult, type Command } from '../../shared/model.ts'
 import type { SummaryTarget } from '../../shared/summary-tasks.ts'
@@ -5,6 +7,7 @@ import { activityTime, formatUpdatedAt, matchesRow, type BoardRow } from './boar
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './Icons.tsx'
 import { StatusBadge } from './SessionCard.tsx'
+import { ReferenceButton } from '../reference-draft.tsx'
 import { sessionCopyText, writeSessionClipboard } from '../session-copy.tsx'
 
 function RowCopy({ row }: { row: BoardRow }) {
@@ -18,7 +21,7 @@ function RowCopy({ row }: { row: BoardRow }) {
   const copy = async (withName: boolean) => {
     const request = ++attempt.current
     const id = row.entry.sessionId
-    const text = withName ? sessionCopyText(id, row.session?.title) : id
+    const text = withName ? sessionCopyText(id, row.session?.title, row.session?.number) : id
     setFeedback('')
     const ok = await writeSessionClipboard(text)
     if (request === attempt.current) setFeedback(!ok ? '复制失败，请重试' : text === id ? '已复制 ID' : '已复制名称和 ID')
@@ -68,7 +71,8 @@ export function WorkspaceFocus({ name, rows, revision, disabled, busy, error, cl
   const scroll = useRef(0)
   const viewport = useRef<HTMLDivElement>(null)
   const locked = useRef(false)
-  const list = workspaceList(rows, query, status, sort)
+  const [category, setCategory] = useState('')
+  const list = workspaceList(rows, query, status, sort).filter(row => !category || (splitTitle(row.title).type ?? '未分类') === category)
   const selected = list.filter(row => ids.has(row.entry.sessionId))
   const all = !!list.length && list.length === selected.length
   const blocked = disabled || working
@@ -129,6 +133,7 @@ export function WorkspaceFocus({ name, rows, revision, disabled, busy, error, cl
   return <Dialog title={`${name} 全部关注会话`} heading={<><Icon name="folder" /><span title={name}>{name}</span><em>/</em>全部关注会话<small>{list.length === rows.length ? rows.length : `${list.length} / ${rows.length}`}</small></>}
     description="当前工作区我的关注列表，置顶优先。切换筛选会清空选择。" busy={busy || working} onClose={close} className="dtw-workspace-dialog">
     <div className="dtw-dialog-tools">
+      <TypeFilter value={category} change={value => { reset(); setCategory(value) }} />
       <div className="dtw-search"><Icon name="search" /><input data-dtw-initial-focus type="search" aria-label="搜索工作区关注会话" placeholder="搜索会话标题、备注或会话 ID" value={query} onChange={e => { reset(); setQuery(e.target.value) }} /></div>
       <select aria-label="筛选运行状态" value={status} onChange={e => { reset(); setStatus(e.target.value) }}><option value="">全部状态</option>{Object.entries(STATUS_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
       <select aria-label="会话排序" value={sort} onChange={e => { setMenu(undefined); setSort(e.target.value as Sort); if (viewport.current) viewport.current.scrollTop = 0 }}>
@@ -146,7 +151,7 @@ export function WorkspaceFocus({ name, rows, revision, disabled, busy, error, cl
         return <div key={id} className="dtw-ws-item" data-selected={checked}>
           <div className="dtw-ws-row">
             <input type="checkbox" aria-label={`选择：${row.title}`} disabled={blocked || (!checked && selected.length >= 500)} checked={checked} onChange={() => toggle(id)} />
-            <button type="button" className="dtw-ws-title" disabled={blocked || !!row.unavailableReason} title={row.unavailableReason || [row.title,row.entry.note].filter(Boolean).join('\n')} onClick={() => open(id)}>{row.entry.pinned && <span className="dtw-pin-label">置顶</span>}<span>{row.title}</span></button>
+            <div className="dtw-ws-name"><button type="button" className="dtw-ws-title" disabled={blocked || !!row.unavailableReason} title={row.unavailableReason || [row.title,row.entry.note].filter(Boolean).join('\n')} onClick={() => open(id)}>{row.entry.pinned && <span className="dtw-pin-label">置顶</span>}<span>{row.title}</span></button></div>
             <StatusBadge status={row.status} waitingLabel={row.session?.waitingLabel} />
             <time title={time ? new Date(time).toLocaleString('zh-CN') : undefined}>{formatUpdatedAt(time)}</time>
             <div className="dtw-ws-actions"><button type="button" className="dtw-text-button" disabled={blocked || !!row.unavailableReason} title={row.unavailableReason || row.title} onClick={() => open(id)}>打开对话</button>
@@ -155,6 +160,7 @@ export function WorkspaceFocus({ name, rows, revision, disabled, busy, error, cl
           </div>
           {menu === id && <div className="dtw-ws-options">
             <RowCopy row={row} />
+            <ReferenceButton inline id={id} title={row.title} disabled={blocked || !!row.unavailableReason} />
             <button className="dtw-text-button" disabled={blocked} onClick={() => { setMenu(undefined); pin(row) }}>{row.entry.pinned ? '取消置顶' : '置顶'}</button>
             <button className="dtw-text-button" disabled={blocked} onClick={() => request('unfollow', [row])}>取消关注</button>
             {summary && <button className="dtw-text-button" disabled={blocked || !!row.unavailableReason} onClick={() => request('idea', [row])}>存为随记并归档</button>}

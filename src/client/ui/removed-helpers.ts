@@ -21,8 +21,9 @@ export function getRemovedRows(state: ClientState) {
 }
 
 export type RemovedRow = ReturnType<typeof getRemovedRows>[number]
+import { matchesNumber } from '../../shared/session-number.ts'
 export function matchesRemovedRow(row: RemovedRow, query: string, workspaceId: string): boolean {
   if (workspaceId && row.session?.workspaceId !== workspaceId) return false
   const text = [row.sessionId, row.title, row.workspaceTitle, row.entry?.note ?? ''].join(' ').toLocaleLowerCase('zh-CN')
-  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => text.includes(term))
+  return query.trim().toLocaleLowerCase('zh-CN').split(/\s+/).filter(Boolean).every(term => matchesNumber(row.session?.number, term) || text.includes(term))
 }
